@@ -26,7 +26,7 @@
   try { UP = isNative ? plug('GrumUpdate') : null; } catch (e) { console.error('[구름 홈] GrumUpdate 연결 실패', e); }
 
   /* ── 버전 (설정·업데이트 표시에 써요) ── */
-  const GRUM_VERSION = '1.0.7';
+  const GRUM_VERSION = '1.0.8';
 
   const S = {
     apps: [], byPkg: new Map(), use: {}, pin: [], dockPin: [], q: '', cat: '',
@@ -123,6 +123,381 @@
   /* ── 작은 도우미 ── */
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const norm = s => String(s || '').toLowerCase().replace(/[^0-9a-z가-힣]/g, '');
+
+  /* ── 🔤 한글↔영문 앱 이름 사전 (v1.0.8) ──
+     폰에 깔린 앱 라벨은 영어인데("YouTube", "Spotify") 주인은 한글로 부르니까,
+     한글 이름·줄임말을 영어 이름·패키지와 이어 두고 앱 서랍 검색과 상단 검색 양쪽에서 같이 써요.
+     형식: '한글,줄임,별칭 | english,english | 패키지,패키지' (없는 칸은 비워요) */
+  const KO_APPS = [
+    // ── 소셜·메신저 ──
+    '유튜브,유튭,유튜부,유튜버,유튜브앱|youtube|com.google.android.youtube',
+    '유튜브뮤직,유튭뮤직,유뮤,유튜브뮤직앱|youtubemusic|com.google.android.apps.youtube.music',
+    '유튜브키즈,유키즈|youtubekids|com.google.android.apps.youtube.kids',
+    '유튜브스튜디오|youtubestudio|com.google.android.apps.youtube.creator',
+    '인스타,인스타그램,인스타앱,인스타램|instagram|com.instagram.android',
+    '페북,페이스북,페북앱|facebook|com.facebook.katana',
+    '카톡,카카오톡,카톡톡,카카오|kakaotalk|com.kakao.talk',
+    '카카오스토리,카스|kakaostory|com.kakao.story',
+    '트위터,엑스,트윗,엑스앱|twitter,x|com.twitter.android',
+    '스레드|threads|com.instagram.barcelona',
+    '틱톡,틱톡앱|tiktok|com.zhiliaoapp.musically,com.ss.android.ugc.trill',
+    '스냅챗,스냅|snapchat|com.snapchat.android',
+    '텔레그램,텔레|telegram|org.telegram.messenger',
+    '왓츠앱,왓츠,와츠앱|whatsapp|com.whatsapp',
+    '라인|line|jp.naver.line.android',
+    '디스코드,디코|discord|com.discord',
+    '슬랙,슬랙앱|slack|com.Slack',
+    '줌,줌앱|zoom|us.zoom.videomeetings',
+    '링크드인,링크드|linkedin|com.linkedin.android',
+    '핀터레스트,핀터|pinterest|com.pinterest',
+    '레딧|reddit|com.reddit.frontpage',
+    '텀블러|tumblr|com.tumblr',
+    '위챗|wechat|com.tencent.mm',
+    '바이버|viber|com.viber.voip',
+    '밴드,네이버밴드|band|com.nhn.android.band',
+    '트위치|twitch|tv.twitch.android.app',
+    '블라인드,블라인드앱|blind|com.teamblind.blind',
+    '마스토돈|mastodon|org.joinmastodon.android',
+    // ── AI ──
+    '챗지피티,지피티,챗gpt,챗GPT,gpt,지피티앱|chatgpt,gpt|com.openai.chatgpt',
+    '클로드,클로드앱|claude|com.anthropic.claude',
+    '제미나이,제미니,젬미니|gemini|com.google.android.apps.bard',
+    '코파일럿,코파일럿앱|copilot|com.microsoft.copilot',
+    '퍼플렉시티,퍼플렉|perplexity|ai.perplexity.app.android',
+    '그록,그로크|grok|ai.x.grok',
+    '피클,피클앱|pickle|',
+    '미드저니|midjourney|',
+    '허깅페이스|huggingface|',
+    // ── 개발·생산성 ──
+    '깃허브,깃헙,깃허브앱,깃헙앱|github|com.github.android',
+    '깃랩|gitlab|',
+    '스택오버플로,스택오버플로우|stackoverflow|',
+    '리플릿|replit|',
+    '터미널,터미널앱,텀ux|termux|com.termux',
+    '피그마,피그마앱|figma|com.figma.mirror',
+    '노션,노션앱|notion|notion.id',
+    '에버노트|evernote|com.evernote',
+    '트렐로|trello|com.trello',
+    '아사나|asana|com.asana.app',
+    '옵시디언|obsidian|md.obsidian',
+    '미리캔버스|miricanvas|',
+    '망고보드|mangoboard|',
+    // ── 마이크로소프트 오피스 ──
+    '워드,ms워드|word|com.microsoft.office.word',
+    '엑셀|excel|com.microsoft.office.excel',
+    '파워포인트,피피티,ppt|powerpoint|com.microsoft.office.powerpoint',
+    '원노트|onenote|com.microsoft.office.onenote',
+    '원드라이브,원드라이브앱|onedrive|com.microsoft.skydrive',
+    '아웃룩,아웃룩앱|outlook|com.microsoft.office.outlook',
+    '팀즈,ms팀즈,마이크로소프트팀즈|teams|com.microsoft.teams',
+    '오피스,마이크로소프트오피스|office|com.microsoft.office.officehubrow',
+    // ── 구글 ──
+    '구글,구글앱|google|com.google.android.googlequicksearchbox',
+    '지메일,gmail,구글메일|gmail|com.google.android.gm',
+    '드라이브,구글드라이브|drive|com.google.android.apps.docs',
+    '구글포토,포토,구글포토앱|photos,googlephotos|com.google.android.apps.photos',
+    '구글맵,구글지도,맵|maps,googlemaps|com.google.android.apps.maps',
+    '구글캘린더|googlecalendar|com.google.android.calendar',
+    '구글번역,번역|translate|com.google.android.apps.translate',
+    '구글킵,킵|keep|com.google.android.keep',
+    '구글독스,독스,문서|docs|com.google.android.apps.docs.editors.docs',
+    '구글시트,시트,스프레드시트|sheets|com.google.android.apps.docs.editors.sheets',
+    '구글슬라이드,슬라이드|slides|com.google.android.apps.docs.editors.slides',
+    '구글미트,미트,화상회의|meet|com.google.android.apps.meetings',
+    '클래스룸,구글클래스룸|classroom|com.google.android.apps.classroom',
+    '플레이스토어,구글플레이,플스토,플레이|playstore,play|com.android.vending',
+    '어시스턴트,구글어시스턴트|assistant|com.google.android.apps.googleassistant',
+    '구글홈|googlehome|com.google.android.apps.chromecast.app',
+    '구글렌즈,렌즈|lens|com.google.ar.lens',
+    '구글태스크,태스크,할일|tasks|com.google.android.apps.tasks',
+    '구글파일,파일,파일관리자|files|com.google.android.apps.nbu.files',
+    '구글월렛,구글페이|wallet|com.google.android.apps.walletnfcrel',
+    '크롬,크롬앱,구글크롬|chrome|com.android.chrome',
+    // ── 삼성·기본 앱 ──
+    '삼성인터넷,인터넷,삼성브라우저|samsunginternet,browser|com.sec.android.app.sbrowser',
+    '삼성노트,삼성노트앱,노트|samsungnotes,notes|com.samsung.android.app.notes',
+    '삼성헬스,헬스,삼성핏|samsunghealth,health|com.sec.android.app.shealth',
+    '삼성페이,삼성페이앱|samsungpay|com.samsung.android.spay',
+    '삼성뮤직,뮤직|samsungmusic,music|com.sec.android.app.music',
+    '삼성리마인더,리마인더,미리알림|reminder|com.samsung.android.app.reminder',
+    '삼성캘린더|samsungcalendar|com.samsung.android.calendar',
+    '삼성멤버스,멤버스|members|com.samsung.android.voc',
+    '삼성패스,패스|samsungpass|com.samsung.android.samsungpass',
+    '갤러리,사진,사진첩,삼성갤러리|gallery|com.sec.android.gallery3d',
+    '내파일,마이파일,파일관리자|myfiles|com.sec.android.app.myfiles',
+    '설정,세팅,폰설정|settings|com.android.settings',
+    '계산기|calculator|com.sec.android.app.popupcalculator,com.google.android.calculator',
+    '시계,알람,알람시계|clock|com.sec.android.app.clockpackage,com.google.android.deskclock',
+    '카메라|camera|com.sec.android.app.camera',
+    '전화,전화걸기,다이얼,키패드|phone,dialer|com.samsung.android.dialer,com.google.android.dialer',
+    '메시지,문자,sms|messages|com.samsung.android.messaging,com.google.android.apps.messaging',
+    '연락처,주소록,전화번호부|contacts|com.android.contacts,com.samsung.android.contacts',
+    '캘린더,일정,달력|calendar|com.samsung.android.calendar,com.google.android.calendar',
+    '날씨|weather|com.sec.android.daumweather',
+    '보안폴더,시큐어폴더|securefolder|com.samsung.knox.securefolder',
+    '빅스비,비스비|bixby|com.samsung.android.bixby.agent',
+    // ── 영상·음악 ──
+    '넷플릭스,넷플|netflix|com.netflix.mediaclient',
+    '디즈니플러스,디즈니,디플|disneyplus,disney|com.disney.disneyplus',
+    '웨이브,웨이브앱|wavve|kr.co.captv.pooq',
+    '티빙|tving|kr.co.tving',
+    '왓챠|watcha|com.frograms.watcha',
+    '쿠팡플레이|coupangplay|com.coupang.mobile.play',
+    '프라임비디오,프라임|primevideo|com.amazon.avod.thirdpartyclient',
+    '애플티비,애플tv|appletv|com.apple.atve.androidtv.appletv',
+    '스포티파이,스포티,스포티파이앱|spotify|com.spotify.music',
+    '애플뮤직|applemusic|com.apple.android.music',
+    '멜론,멜론앱|melon|com.iloen.melon',
+    '지니뮤직,지니,지니뮤직앱|genie|com.ktmusic.geniemusic',
+    '플로,플로앱|flo|',
+    '벅스,벅스뮤직|bugs|com.neowiz.android.bugs',
+    '사운드클라우드|soundcloud|com.soundcloud.android',
+    '오디오클립|audioclip|com.naver.audioclip',
+    '캡컷,캡컷앱,캡컷프로|capcut|com.lemon.lvoverseas',
+    '포토룸,포토룸앱|photoroom|com.photoroom.app',
+    '캔바,캔바앱|canva|com.canva.editor',
+    '스냅시드|snapseed|com.niksoftware.snapseed',
+    '라이트룸,어도비라이트룸|lightroom|com.adobe.lrmobile',
+    '포토샵,어도비포토샵|photoshop|com.adobe.psmobile',
+    '픽스아트|picsart|com.picsart.studio',
+    '키네마스터|kinemaster|com.nexstreaming.app.kinemasterfree',
+    // ── 쇼핑 ──
+    '쿠팡|coupang|com.coupang.mobile',
+    '알리익스프레스,알리,알리엑스프레스,알리익스프레스앱|aliexpress|com.alibaba.aliexpresshd',
+    '테무|temu|com.einnovation.temu',
+    '쉬인|shein|com.zzkko',
+    '아마존|amazon|com.amazon.mShop.android.shopping',
+    '이베이,이베이앱|ebay|com.ebay.mobile',
+    '무신사,무신사앱|musinsa|com.musinsa.store',
+    '지그재그|zigzag|com.croquis.zigzag',
+    '에이블리|ably|com.a101t.ably',
+    '오늘의집|ohouse|com.bucketplace',
+    '당근,당근마켓,당근앱|karrot,daangn|com.towneers.www',
+    '번개장터|bunjang|com.nsmobilehub.hellomarket',
+    '11번가|11st|com.elevenst',
+    '지마켓,g마켓|gmarket|com.ebay.kr.gmarket',
+    '옥션|auction|com.ebay.kr.auction',
+    'ssg,쓱,ssg닷컴|ssg|com.ssg.serviceapp.android.egartest',
+    '네이버쇼핑,네쇼핑|navershopping|com.nhn.android.shopping',
+    '네이버페이,네페이|naverpay|com.naverfin.paynow',
+    // ── 금융 ──
+    '토스,토스앱|toss|viva.republica.toss',
+    '토스증권,토스증권앱|tosssec,tossinvest|com.tossinvest',
+    '카카오페이,카페이|kakaopay|com.kakao.pay',
+    '카카오뱅크,카뱅|kakaobank|com.kakaobank.channel',
+    'kb스타뱅킹,kb,국민은행,스타뱅킹|kbstarbanking|com.kbstar.kbbank',
+    '신한은행,신한,쏠,신한쏠,슈퍼쏠,신한슈퍼솔|shinhan,sol|com.shinhan.sbanking,com.shinhan.sol',
+    '하나은행,하나,하나원큐,원큐|hana,hanaoneq|com.hanabank.haonebank',
+    '우리은행,우리,우리원뱅킹,원뱅킹|woori|com.wooribank.smart.npib',
+    '농협,nh농협,nh뱅킹,농협은행|nhbank|com.nh.smartbanking',
+    '기업은행,ibk,ibk기업은행|ibk|',
+    '삼성카드|samsungcard|com.samsungcard.mobile',
+    '현대카드|hyundaicard|com.hyundaicard.appcard',
+    '페이코|payco|com.nhnent.payco',
+    '업비트|upbit|com.dunamu.exchange',
+    '빗썸|bithumb|com.btckorea.bithumb',
+    '코인원|coinone|com.coinone.coinone',
+    '바이낸스|binance|com.binance.dev',
+    '키움증권,키움,영웅문|kiwoom|',
+    '미래에셋증권,미래에셋|miraeasset|',
+    // ── 배달·먹거리 ──
+    '배달의민족,배민|baemin|com.baemin.order',
+    '요기요|yogiyo|com.fineapp.yogiyo',
+    '스타벅스|starbucks|com.starbucks.co',
+    '메가커피,메가엠지씨커피|megacoffee|',
+    'bhc,bhc치킨,비에이치씨,비에치|bhc|',
+    '교촌,교촌치킨|kyochon|',
+    '도미노피자,도미노|dominos|',
+    '세븐일레븐,세븐일레븐앱|7eleven,seveneleven|',
+    'cu,씨유|cu|com.bgfretail.cuapp',
+    'gs25,지에스25|gs25|',
+    '이마트,emart|emart|',
+    '홈플러스|homeplus|',
+    '다이소|daiso|',
+    // ── 지도·이동·여행 ──
+    '카카오맵,카맵,카카오지도|kakaomap|net.daum.android.map',
+    '네이버지도,네지도,네이버맵|navermap|com.nhn.android.nmap',
+    '티맵,티맵앱|tmap|com.skt.tmap.ku',
+    '카카오t,카카오택시,택시|kakaot|com.kakao.taxi',
+    '우버|uber|com.ubercab',
+    '쏘카|socar|',
+    '그린카|greencar|',
+    '카카오내비,내비,김기사|kakaonavi|com.locnall.KimGiSa',
+    '야놀자|yanolja|',
+    '여기어때|yeogiotte|com.goodchoice.android.ohle',
+    '부킹닷컴,부킹|booking|com.booking',
+    '에어비앤비,에어비엔비|airbnb|com.airbnb.android',
+    '아고다|agoda|com.agoda.mobile.consumer',
+    '코레일톡,코레일,기차|korail|com.korail.talk',
+    '티머니,모바일티머니,tmoney|tmoney|com.lguplus.tsquare.tmoney,kr.co.tmoney.tma',
+    '캐시비|cashbee|',
+    // ── 게임 ──
+    '로블록스,로블|roblox|com.roblox.client',
+    '마인크래프트,마크|minecraft|com.mojang.minecraftpe',
+    '브롤스타즈,브롤|brawlstars|com.supercell.brawlstars',
+    '클래시오브클랜,클오클|clashofclans|com.supercell.clashofclans',
+    '클래시로얄,클로얄|clashroyale|com.supercell.clashroyale',
+    '리그오브레전드,롤,전략적팀전투,tft|lol,tft|com.riotgames.league.teamfighttactics',
+    '배틀그라운드,배그,pubg|pubg|com.tencent.ig,com.pubg.krmobile',
+    '원신|genshin|com.miHoYo.Yuanshen',
+    '붕괴스타레일,스타레일|starrail|com.miHoYo.hkrpg',
+    '명일방주|arknights|com.YoStarKR.Arknights',
+    '피파,fc,fifa|fifa|com.ea.gp.fifamobile',
+    '캔디크러시|candycrush|com.king.candycrushsaga',
+    '포켓몬고,포고|pokemongo|com.nianticlabs.pokemongo',
+    // ── 책·웹툰 ──
+    '밀리의서재,밀리|millie|',
+    '리디,리디북스|ridi|com.initialcoms.ridi',
+    '교보문고,교보|kyobo|com.kyobobook.android',
+    '예스24,yes24|yes24|',
+    '알라딘|aladin|',
+    '카카오페이지,카페지|kakaopage|com.kakao.page',
+    '네이버시리즈,시리즈|series|com.nhn.android.series',
+    '웹툰,네이버웹툰|webtoon|com.naver.linewebtoon',
+    // ── 생활·정부 ──
+    '정부24,정부이사|gov24|kr.go.gov24.mobile',
+    '홈택스,국세청|hometax|',
+    '모바일신분증,신분증|mobileid|',
+    '패스,pass|pass|com.lguplus.pass',
+    '건강보험,국민건강보험|nhis|',
+    '캐시워크,캐시워크잠금화면|cashwalk|',
+    '미세미세|misemise|',
+    '에어코리아|airkorea|',
+    '잡코리아|jobkorea|',
+    '사람인|saramin|',
+    '클래스101|class101|',
+    '리멤버,리멤버앱|remember|',
+    '네이버,네이버앱|naver|com.nhn.android.search',
+    '네이버메일|navermail|com.nhn.android.mail',
+    '다음,다음앱|daum|net.daum.android.daum',
+    '성대발성랩,발성랩|vocal|',
+    '구름,구름앱|grum|',
+    '소드월드,소드|sword|'
+  ];
+  /* 사전을 빠르게 찾도록 색인해요: 한글 이름 → { en:[영어 이름], pkg:[패키지] } */
+  const KO_INDEX = (() => {
+    const m = new Map();
+    for (const row of KO_APPS) {
+      const p = String(row).split('|');
+      const en = (p[1] || '').split(',').map(x => norm(x)).filter(Boolean);
+      const pk = (p[2] || '').split(',').map(x => x.trim()).filter(Boolean);
+      for (const ko of (p[0] || '').split(',')) {
+        const k = norm(ko);
+        if (!k) continue;
+        let e = m.get(k);
+        if (!e) m.set(k, e = { en: [], pkg: [] });
+        for (const x of en) if (e.en.indexOf(x) < 0) e.en.push(x);
+        for (const x of pk) if (e.pkg.indexOf(x) < 0) e.pkg.push(x);
+      }
+    }
+    return m;
+  })();
+  /* 한글로 친 낱말에 딸린 영어 이름을 찾아요 (없으면 비슷한 한글 이름까지 훑어요: '유튜' → 유튜브) */
+  const KO_HINT_CACHE = new Map();
+  function koHints(raw) {
+    const q = norm(raw);
+    if (!q || !/[가-힣]/.test(q)) return null;
+    if (KO_HINT_CACHE.has(q)) return KO_HINT_CACHE.get(q);
+    const hit = KO_INDEX.get(q);
+    let out = hit || null;
+    if (!out && q.length >= 2) {
+      let en = null, pk = null;
+      for (const [k, v] of KO_INDEX) {
+        if (!(k.length > q.length && k.indexOf(q) === 0)) continue;
+        en = en || []; pk = pk || [];
+        for (const x of v.en) if (en.indexOf(x) < 0) en.push(x);
+        for (const x of v.pkg) if (pk.indexOf(x) < 0) pk.push(x);
+      }
+      if (en && en.length) out = { en, pkg: pk };
+    }
+    if (KO_HINT_CACHE.size < 400) KO_HINT_CACHE.set(q, out);
+    return out;
+  }
+  /* ── 사전에 없는 영어 앱 이름도 한글 발음으로 견주기 (Tmoney·Sol 같은 이름) ── */
+  const PH_CHO = ['g', 'kk', 'n', 'd', 'tt', 'r', 'm', 'b', 'pp', 's', 'ss', '', 'j', 'jj', 'ch', 'k', 't', 'p', 'h'];
+  const PH_JUNG = ['a', 'ae', 'ya', 'yae', 'eo', 'e', 'yeo', 'ye', 'o', 'wa', 'wae', 'oe', 'yo', 'u', 'wo', 'we', 'wi', 'yu', 'eu', 'ui', 'i'];
+  const PH_JONG = ['', 'k', 'k', 'ks', 'n', 'nj', 'nh', 't', 'l', 'lk', 'lm', 'lb', 'ls', 'lt', 'lp', 'lh', 'm', 'p', 'ps', 't', 't', 'ng', 't', 't', 'k', 't', 'p', 'h'];
+  function romanizeKo(s) {
+    let out = '';
+    for (const ch of String(s || '')) {
+      const c = ch.charCodeAt(0);
+      if (c >= 0xAC00 && c <= 0xD7A3) {
+        const i = c - 0xAC00;
+        out += PH_CHO[Math.floor(i / 588)] + PH_JUNG[Math.floor((i % 588) / 28)] + PH_JONG[i % 28];
+      } else out += ch;
+    }
+    return out;
+  }
+  const PH_CONS = { b: 'p', f: 'p', v: 'p', p: 'p', c: 'k', k: 'k', q: 'k', g: 'k', d: 't', t: 't', s: 's', z: 's', l: 'r', r: 'r', m: 'm', n: 'n', j: 'j', h: 'h', w: 'w' };
+  const PH_VOW = { a: 'a', e: 'e', i: 'i', o: 'o', u: 'u', y: 'i' };
+  function phParts(lat) {
+    const s = String(lat || '').toLowerCase().replace(/[^a-z]/g, '')
+      .replace(/ph/g, 'f').replace(/sh/g, 's').replace(/th/g, 't').replace(/ch/g, 'j')
+      .replace(/ck/g, 'k').replace(/qu/g, 'kw').replace(/wh/g, 'w').replace(/ng/g, 'n').replace(/x/g, 'ks');
+    let c = '', v = '';
+    for (const ch of s) { if (PH_CONS[ch]) c += PH_CONS[ch]; else if (PH_VOW[ch]) v += PH_VOW[ch]; }
+    return { c, v };
+  }
+  function lev(a, b) {
+    const m = a.length, n = b.length;
+    if (!m) return n; if (!n) return m;
+    let prev = new Array(n + 1), cur = new Array(n + 1);
+    for (let j = 0; j <= n; j++) prev[j] = j;
+    for (let i = 1; i <= m; i++) {
+      cur[0] = i;
+      for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      const t = prev; prev = cur; cur = t;
+    }
+    return prev[n];
+  }
+  function sim(a, b) { const m = Math.max(a.length, b.length); return m ? 1 - lev(a, b) / m : 0; }
+  /* 0.84 아래면 안 걸리게, 1.0이면 거의 같은 발음 — 자음 뼈대를 86%로 봐요(모음은 표기가 달라요) */
+  function phScore(ko, en) {
+    const A = phParts(romanizeKo(ko)), B = phParts(en);
+    if (A.c.length < 2 || B.c.length < 2 || A.c[0] !== B.c[0]) return 0;
+    const r = 0.86 * sim(A.c, B.c) + 0.14 * sim(A.v, B.v);
+    return r >= 0.84 ? r : 0;
+  }
+  function labelScore(L, h) {
+    if (!L || !h) return 0;
+    if (L === h) return 100;
+    if (h.length < 2) return 0;   // 한 글자 별칭('x')이 다른 이름 속 글자에 걸리지 않게
+    if (L.indexOf(h) === 0) return 86 - Math.min(18, L.length - h.length);
+    if (L.indexOf(h) > 0) return 62 - Math.min(18, L.length - h.length);
+    if (L.length >= 3 && h.indexOf(L) === 0) return 30;
+    return 0;
+  }
+  /* 앱 하나와 검색어가 얼마나 맞는지 (0이면 안 맞아요)
+     실제 이름 · 패키지 · 한글 별칭 · 한글 발음 순서로 봐요. */
+  function appScore(a, qRaw) {
+    const q = norm(qRaw);
+    if (!a || !q) return 0;
+    const L = norm(labelOf(a)), P = String(a.pkg || '').toLowerCase();
+    let s = labelScore(L, q);
+    if (!s && q.length >= 2 && P.indexOf(q) >= 0) s = 44;
+    const hints = koHints(q);
+    if (hints) {
+      for (const en of hints.en) { const v = labelScore(L, en); if (v > s) s = v; }
+      for (const p of hints.pkg) {
+        if (!p) continue;
+        if (P && P.indexOf(p) >= 0) { if (s < 74) s = 74; }
+        else { const np = norm(p); if (np && L.indexOf(np) >= 0 && s < 60) s = 60; }
+      }
+    }
+    // 사전에 없는 이름 — 영어 라벨을 한글 발음과 견줘요 (점수를 낮게 줘서 진짜 이름이 늘 위로)
+    if (!s && /[가-힣]/.test(q) && /^[a-z0-9]+$/.test(L) && L.length >= 3) {
+      const r = phScore(q, L);
+      if (r) s = 34 + Math.round(Math.max(0, r - 0.84) * 50);
+    }
+    return s;
+  }
+  /* 여러 앱을 점수 순으로 (서랍 검색·상단 검색이 같이 써요) */
+  function rankApps(list, qRaw) {
+    const out = [];
+    for (const a of list) { const s = appScore(a, qRaw); if (s > 0) out.push({ a, s }); }
+    out.sort((x, y) => y.s - x.s || (S.use[y.a.pkg] || 0) - (S.use[x.a.pkg] || 0) || labelOf(x.a).localeCompare(labelOf(y.a)));
+    return out.map(x => x.a);
+  }
   let toastT = 0;
   function toast(t, ms) { const el = $('toast'); if (!el) return; el.textContent = t; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), ms || 2400); }
   /* 🚨 실기기(안드로이드 WebView)에서 원인을 바로 알 수 있게: 잡히지 않은 오류를 짧게 띄워요.
@@ -167,18 +542,20 @@
   function demoApps() {
     const names = [['전화', 'phone'], ['메시지', 'sms'], ['카메라', 'camera'], ['갤러리', 'gallery'],
       ['카카오톡', 'sms'], ['네이버', 'browser'], ['네이버 지도', 'map'], ['네이버 메일', 'mail'], ['네이버페이', 'app'],
-      ['유튜브', 'video'], ['유튜브 뮤직', 'music'], ['넷플릭스', 'video'], ['Spotify', 'music'],
+      ['YouTube', 'video'], ['YouTube Music', 'music'], ['Netflix', 'video'], ['Spotify', 'music'],
       ['토스', 'app'], ['카카오페이', 'app'], ['KB스타뱅킹', 'app'], ['신한 슈퍼SOL', 'app'], ['NH pay', 'app'], ['삼성카드', 'app'],
       ['쿠팡', 'app'], ['당근', 'app'], ['배달의민족', 'app'], ['모바일티머니', 'app'], ['디지털온누리', 'app'],
       ['ChatGPT', 'app'], ['Claude', 'app'], ['GitHub', 'app'], ['소드 월드', 'grum'], ['피클', 'grum'], ['성대·발성 랩', 'app'], ['다산패스', 'map'],
       ['정부24', 'app'], ['교보문고', 'app'], ['CapCut', 'video'], ['Canva', 'app'], ['Photoroom', 'app'],
-      ['크롬', 'browser'], ['삼성 인터넷', 'browser'], ['지메일', 'mail'], ['캘린더', 'calendar'], ['시계', 'clock'],
+      ['Instagram', 'app'], ['Facebook', 'app'], ['Notion', 'app'], ['Slack', 'app'], ['Discord', 'app'], ['X', 'app'],
+      ['Google', 'app'], ['Drive', 'app'],
+      ['Chrome', 'browser'], ['삼성 인터넷', 'browser'], ['Gmail', 'mail'], ['캘린더', 'calendar'], ['시계', 'clock'],
       ['계산기', 'calc'], ['설정', 'settings'], ['리마인더', 'app'], ['보안 폴더', 'app'], ['날씨알림', 'app'],
       ['수면 트래커', 'app'], ['bhc 치킨', 'app'], ['U+one', 'app'], ['플레이스토어', 'store'], ['구름 홈', 'app']];
     // 🆕 최신 다운 앱 확인용: 폰에 원래 깔려 있던 앱은 sys 로 두고, 새로 깐 앱에만 최근 시각을 줘요.
     // (진짜 폰에서는 이 시각을 PackageManager 의 firstInstallTime·lastUpdateTime 에서 읽어요)
     const now = Date.now(), DAY = 864e5;
-    const SYS = new Set(['전화', '메시지', '카메라', '갤러리', '크롬', '삼성 인터넷', '지메일', '캘린더', '시계', '계산기', '설정', '플레이스토어', '리마인더', '보안 폴더']);
+    const SYS = new Set(['전화', '메시지', '카메라', '갤러리', 'Chrome', '삼성 인터넷', 'Gmail', '캘린더', '시계', '계산기', '설정', '플레이스토어', '리마인더', '보안 폴더']);
     const FRESH = { 'Canva': 1, '정부24': 2, 'Photoroom': 3, '구름 홈': 4, '다산패스': 5, 'CapCut': 6,
       '모바일티머니': 9, 'ChatGPT': 12, '당근': 16, '디지털온누리': 20, '수면 트래커': 24 };   // '며칠 전에 깔았나'
     return names.map(([label, kind], i) => ({
@@ -1122,11 +1499,11 @@
     box.insertBefore(rb, box.firstChild);
   }
   function filtered() {
-    const q = norm(S.q);
     let rows = S.apps.slice().sort((a, b) => (S.use[b.pkg] || 0) - (S.use[a.pkg] || 0) || labelOf(a).localeCompare(labelOf(b)));
     if (S.cat === RECENT_CAT) rows = recentApps();
     else if (S.cat) rows = rows.filter(a => a.kind === S.cat);
-    if (q) rows = rows.filter(a => norm(a.label).includes(q) || norm(a.pkg).includes(q));
+    // 🔤 한글로 쳐도 영어 이름 앱이 걸리게: 실제 이름 + 패키지 + 한글 별칭 + 한글 발음
+    if (String(S.q || '').trim()) rows = rankApps(rows, S.q);
     return rows;
   }
   function renderAll() {
@@ -3474,26 +3851,17 @@
     // 1) 라벨이 똑같아요
     let hit = list.find(a => norm(a.label) === raw);
     if (hit) return hit;
-    // 2) 한글↔영문 별칭 (클로드→Claude, 피클→Pickle, 제미나이→Gemini …)
-    const hints = ALIAS_LABEL[raw] || (raw.length >= 2 ? [raw] : []);
-    const score = (label, h) => {
-      const L = norm(label);
-      if (!L || !h) return 0;
-      if (L === h) return 100;
-      if (L.startsWith(h)) return 86 - Math.min(18, L.length - h.length);
-      if (L.includes(h)) return 62 - Math.min(18, L.length - h.length);
-      // 라벨이 별칭보다 짧은 경우 ("구름핏" 을 "핏" 이라고 했을 때) — 너무 짧은 낱말로 오인하지 않게
-      if (h.length >= 2 && L.length >= 2 && h.includes(L)) return 34;
-      return 0;
-    };
+    /* 2) 한글↔영문 별칭 사전 · 한글 발음 · 옛 별칭표(ALIAS_LABEL)를 모두 견줘요.
+       (클로드→Claude, 스포티파이→Spotify, 캔바→Canva, 티머니→Tmoney …) */
+    const old = ALIAS_LABEL[raw];
     let best = null, bestS = 0;
     for (const a of list) {
-      for (const h of hints) {
-        const v = score(a.label, h);
-        if (v > bestS) { bestS = v; best = a; }
-      }
+      let v = appScore(a, raw);
+      if (old) for (const h of old) { const w = labelScore(norm(a.label), norm(h)); if (w > v) v = w; }
+      if (v > bestS) { bestS = v; best = a; }
     }
-    if (best && bestS >= 30) return best;
+    // 말로 시킬 때는 오인을 막게 점수가 꽤 높아야 해요(발음만 비슷한 엉뚱한 앱은 걸러요)
+    if (best && bestS >= 40) return best;
     // 3) 앞부분·중간 부분 일치 (마지막 안전망)
     if (raw.length >= 2) hit = list.find(a => norm(a.label).startsWith(raw)) || list.find(a => norm(a.label).includes(raw));
     return hit || null;
@@ -5791,8 +6159,13 @@
     const run = (inp, all) => {
       const t = inp.value.trim();
       if (!t) { S.q = ''; renderAll(); buildOrbit(); return; }
-      const hits = all.filter(a => norm(a.label).includes(norm(t)));
+      // 🔤 영어 이름 앱도 한글 별칭·발음으로 걸러요 (유튜브→YouTube, 캔바→Canva …)
+      const hits = rankApps(all, t);
       if (hits.length === 1) { launch(hits[0], null, { icon: true }); inp.value = ''; return; }
+      // 같은 이름이 정확히 하나면(유튜브→YouTube, 나머지는 더 약하게) 그 앱을 바로 열어요
+      if (hits.length > 1 && appScore(hits[0], t) >= 100 && appScore(hits[1], t) < 100) {
+        launch(hits[0], null, { icon: true }); inp.value = ''; return;
+      }
       if (hits.length === 0) { handle(t); inp.value = ''; S.q = ''; return; }
       S.q = t; renderAll();
     };
@@ -5942,7 +6315,7 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
   // 시험·미리보기에서 쓰도록
-  window.GrumHome = { S, O, FX, PHY, P, DR, handle, launch, showView, openRing, closeRing, voice, refreshApps, PET, openPick, closePick, toggleOrb, orbPicks, defaultOrb, drawPet, orbitLayout, SOLAR, ringTint, BELT, nebula, ringRadii, petSize, iconHTML, paintURL, hourWarn, satApps, satCount, toggleSat, ensureSats, openSat, closeSat, openOrbPop, closeOrbPop, autoGroup, folderName, setFolderName, expandNotifications, refreshNotifs,
+  window.GrumHome = { S, O, FX, PHY, P, DR, handle, launch, showView, GRUM_VERSION, resolveApp, rankApps, appScore, openRing, closeRing, voice, refreshApps, PET, openPick, closePick, toggleOrb, orbPicks, defaultOrb, drawPet, orbitLayout, SOLAR, ringTint, BELT, nebula, ringRadii, petSize, iconHTML, paintURL, hourWarn, satApps, satCount, toggleSat, ensureSats, openSat, closeSat, openOrbPop, closeOrbPop, autoGroup, folderName, setFolderName, expandNotifications, refreshNotifs,
     // 🪐 순환 멀티 페이지 · 자유 배치 · 폴더 · 위젯
     setPage, flip, grumBack, backHome, renderHome, renderPages, addWidget, placeWidgetAt, removeEntry, dropTo, startDrag, drUp, openFolder, closeFolder, addWidgets: addWidget, cellMenu, applyHomeStyle, ensureLayout, normalizeLayout, pageList, firstFreeIn, cover, loadCal,
     // 🛰️ 위성 탭 · 📌 하단 독 바꾸기

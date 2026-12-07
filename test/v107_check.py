@@ -58,8 +58,8 @@ def main():
             fails.append("콘솔 오류: " + " | ".join(errors[:4]))
 
         # 0) 판 번호
-        ver = page.evaluate("() => (window.GrumHome && window.GrumHome.S) ? document.documentElement.innerHTML.indexOf('1.0.7') >= 0 : false")
-        print("version 1.0.7 in page:", ver)
+        ver = page.evaluate("() => (window.GrumHome && window.GrumHome.S) ? document.documentElement.innerHTML.indexOf('1.0.8') >= 0 : false")
+        print("version 1.0.8 in page:", ver)
 
         # 1) 서랍 열기 (아래 → 위). 검색칸에 커서가 가면 안 돼요
         page.mouse.move(210, 640)
@@ -303,8 +303,8 @@ def main():
         page.wait_for_timeout(420)
         vtxt = page.evaluate("() => { const h = document.querySelector('#sheet .card h3'); return h ? h.textContent : ''; }")
         print("settings header:", vtxt)
-        if "1.0.7" not in vtxt:
-            fails.append("설정에 판 번호 1.0.7 이 없음: " + vtxt)
+        if "1.0.8" not in vtxt:
+            fails.append("설정에 판 번호 1.0.8 이 없음: " + vtxt)
         page.evaluate("() => document.getElementById('sheet').classList.add('hidden')")
         page.wait_for_timeout(200)
         page.screenshot(path=os.path.join(OUT, "grum107-home-412.png"))
