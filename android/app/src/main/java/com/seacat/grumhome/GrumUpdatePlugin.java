@@ -1,0 +1,127 @@
+package com.seacat.grumhome;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+
+import androidx.core.content.FileProvider;
+
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
+/** Updates the app body itself (native code can't arrive by live update): download the new APK, then hand it to Android's installer. */
+@CapacitorPlugin(name = "GrumUpdate")
+public class GrumUpdatePlugin extends Plugin {
+    private volatile boolean busy = false;
+
+    @PluginMethod
+    public void info(PluginCall call) {
+        try {
+            Context c = getContext();
+            PackageInfo pi = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
+            JSObject o = new JSObject();
+            o.put("versionCode", Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode);
+            o.put("versionName", pi.versionName);
+            o.put("canInstall", Build.VERSION.SDK_INT < 26 || c.getPackageManager().canRequestPackageInstalls());
+            call.resolve(o);
+        } catch (Exception e) { call.reject("info failed"); }
+    }
+
+    @PluginMethod
+    public void install(final PluginCall call) {
+        final String url = call.getString("url", "");
+        if (!url.startsWith("https://github.com/") && !url.startsWith("https://objects.githubusercontent.com/")) { call.reject("bad url"); return; }
+        final Context c = getContext();
+        if (Build.VERSION.SDK_INT >= 26 && !c.getPackageManager().canRequestPackageInstalls()) {
+            // one-time switch: "allow installs from this app"
+            Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + c.getPackageName()));
+            getActivity().startActivity(i);
+            call.reject("permission"); return;
+        }
+        if (busy) { call.reject("busy"); return; }
+        busy = true;
+        new Thread(() -> {
+            try {
+                File dir = new File(c.getCacheDir(), "update"); dir.mkdirs();
+                File apk = new File(dir, "grum-home.apk");
+                HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
+                h.setConnectTimeout(15000); h.setReadTimeout(30000); h.setInstanceFollowRedirects(true);
+                if (h.getResponseCode() != 200) throw new Exception("HTTP " + h.getResponseCode());
+                long total = h.getContentLengthLong(), got = 0; int last = -1;
+                try (InputStream in = h.getInputStream(); FileOutputStream out = new FileOutputStream(apk)) {
+                    byte[] buf = new byte[65536]; int n;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n); got += n;
+                        int pct = total > 0 ? (int) (got * 100 / total) : 0;
+                        if (pct != last) { last = pct; JSObject p = new JSObject(); p.put("pct", pct); notifyListeners("progress", p); }
+                    }
+                }
+                if (total > 0 && got != total) throw new Exception("incomplete");
+                try { c.getSharedPreferences("grum_overlay", Context.MODE_PRIVATE).edit().putBoolean("restartAfterUpdate", OverlayService.running).apply(); } catch (Exception e) {}
+                if (sessionInstall(c, apk)) { call.resolve(); return; }
+                Uri u = FileProvider.getUriForFile(c, c.getPackageName() + ".fileprovider", apk);
+                Intent inst = new Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                c.startActivity(inst);
+                call.resolve();
+            } catch (Exception e) { call.reject("download failed: " + e.getMessage()); }
+            finally { busy = false; }
+        }).start();
+    }
+
+    /** PackageInstaller 방식: 안드로이드 12 이상에서 이 앱이 설치해 온 앱이면 확인 창 없이 조용히 덮어써요. 안 되면 확인 창을 띄워요. */
+    private boolean sessionInstall(Context c, File apk) {
+        try {
+            android.content.pm.PackageInstaller pi = c.getPackageManager().getPackageInstaller();
+            android.content.pm.PackageInstaller.SessionParams sp = new android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            if (Build.VERSION.SDK_INT >= 31) sp.setRequireUserAction(android.content.pm.PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+            int id = pi.createSession(sp);
+            try (android.content.pm.PackageInstaller.Session ss = pi.openSession(id)) {
+                try (InputStream in = new java.io.FileInputStream(apk); java.io.OutputStream out = ss.openWrite("grum-home.apk", 0, apk.length())) {
+                    byte[] buf = new byte[65536]; int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    ss.fsync(out);
+                }
+                Intent ri = new Intent(c, InstallResultReceiver.class).setAction("com.seacat.grumhome.INSTALL_RESULT");
+                int fl = android.app.PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? android.app.PendingIntent.FLAG_MUTABLE : 0);
+                ss.commit(android.app.PendingIntent.getBroadcast(c, id, ri, fl).getIntentSender());
+            }
+            return true;
+        } catch (Throwable e) { return false; }
+    }
+
+    /** Safe cleanup: only the app's cache folder (old downloaded APKs, temp files) + the WebView disk cache. Memories/settings/downloaded models live elsewhere and are never touched. */
+    @PluginMethod
+    public void cleanCache(final PluginCall call) {
+        final Context c = getContext();
+        new Thread(() -> {
+            long freed = 0;
+            try { if (!busy) freed += wipe(c.getCacheDir(), false); } catch (Exception e) { /* keep going */ }
+            try { File ext = c.getExternalCacheDir(); if (ext != null) freed += wipe(ext, false); } catch (Exception e) { /* keep going */ }
+            try { getActivity().runOnUiThread(() -> { try { getBridge().getWebView().clearCache(false); } catch (Exception e) { /* ignore */ } }); } catch (Exception e) { /* ignore */ }
+            JSObject o = new JSObject(); o.put("freed", freed); call.resolve(o);
+        }).start();
+    }
+
+    private static long wipe(File f, boolean selfToo) {
+        long n = 0;
+        if (f == null || !f.exists()) return 0;
+        File[] kids = f.listFiles();
+        if (kids != null) for (File k : kids) n += wipe(k, true);
+        if (f.isFile()) n += f.length();
+        if (selfToo) f.delete();
+        return n;
+    }
+}

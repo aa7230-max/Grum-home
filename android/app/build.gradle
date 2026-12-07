@@ -1,0 +1,72 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace = "com.seacat.grumhome"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        // 🪐 구름 홈은 구름 앱(com.seacat.clover)과 **다른 패키지**라 나란히 설치돼요.
+        applicationId "com.seacat.grumhome"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode((project.findProperty('grumBuild') ?: '1') as Integer)
+        versionName "1.0." + (project.findProperty('grumBuild') ?: '1')
+        resourceConfigurations += ['ko', 'en']
+        // 🪶 초경량: 폰·탭(arm)만 넣어요. 에뮬레이터용 x86 라이브러리(약 21MB)는 넣지 않아요.
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
+        aaptOptions {
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    // 한 개의 고정 열쇠로 서명해야 새 판이 예전 판 위에 그대로 덮여 설치돼요(설정·배치가 남아요).
+    // 열쇠 파일은 저장소에 넣지 않고, CI 에서는 GitHub Secret(GRUM_KS_B64)에서 꺼내 씁니다.
+    signingConfigs {
+        grum {
+            storeFile file(System.getenv('GRUM_KS_FILE') ?: '../grum-home.jks')
+            storePassword System.getenv('GRUM_KS_PASS') ?: 'grum-home-local'
+            keyAlias 'grumhome'
+            keyPassword System.getenv('GRUM_KS_PASS') ?: 'grum-home-local'
+        }
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.grum
+        }
+        release {
+            minifyEnabled true
+            shrinkResources true
+            signingConfig signingConfigs.grum
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    packagingOptions {
+        // 두 벌로 겹치는 라이선스 파일만 정리 (동작과는 무관)
+        resources.excludes += ['META-INF/LICENSE*', 'META-INF/NOTICE*', 'META-INF/DEPENDENCIES']
+    }
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+repositories {
+    flatDir {
+        dirs 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation "androidx.webkit:webkit:$androidxWebkitVersion"
+    implementation project(':capacitor-android')
+    // ✋ 손 인식(MediaPipe). 모델 파일(약 8MB)은 처음 켤 때 한 번만 받아 앱 저장소에 둬요.
+    implementation "com.google.mediapipe:tasks-vision:0.10.14"
+}

@@ -1,0 +1,16 @@
+{
+  "name": "구름 홈",
+  "short_name": "구름 홈",
+  "description": "대화창 없는 초경량 홈(런처) — 우주 홈·행성 궤도·폰 위젯·손 시뮬레이션",
+  "lang": "ko",
+  "start_url": "./launcher.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#050b16",
+  "theme_color": "#050b16",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

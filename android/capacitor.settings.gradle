@@ -1,0 +1,4 @@
+// 구름 홈이 쓰는 Capacitor 모듈은 본체 하나뿐이에요.
+// (앱 목록·위젯·손 커서·업데이트·음성은 이 저장소 안 Java 플러그인으로 직접 등록합니다)
+include ':capacitor-android'
+project(':capacitor-android').projectDir = new File('../node_modules/@capacitor/android/capacitor')

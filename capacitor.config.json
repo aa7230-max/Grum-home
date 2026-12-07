@@ -1,0 +1,8 @@
+{
+  "appId": "com.seacat.grumhome",
+  "appName": "구름 홈",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  }
+}

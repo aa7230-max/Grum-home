@@ -1,0 +1,17 @@
+{
+  "name": "grum-home",
+  "version": "1.0.0",
+  "private": true,
+  "description": "🪐 구름 홈 — 대화창 없는 초경량 안드로이드 홈(런처)",
+  "scripts": {
+    "sync": "cap sync android",
+    "build:apk": "cd android && ./gradlew assembleRelease"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.6.0",
+    "@capacitor/core": "^8.6.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.0"
+  }
+}

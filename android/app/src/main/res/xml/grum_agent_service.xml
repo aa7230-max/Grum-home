@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  화면을 대신 눌러 주기(구름 비서) 설정.
+
+  - canPerformGestures: 구름 비서가 '누르기'는 여전히 글자·ID로만 해요.
+    쓸어 넘기기 동작은 주인이 켠 '✋ 손으로 넘기기'에서 손을 휘저었을 때, 넘길 영역을 못 찾은 화면에서만 써요.
+  - 이벤트는 '주인이 직접 만지는 중인가'만 보려고 터치 시작·누르기·글자 입력 세 가지만 받아요(배터리).
+  - 주인에게 보이는 설명(description)은 시스템 설정의 접근성 목록에 그대로 나와요.
+    무엇을 하는지, 무엇은 하지 않는지 여기에 적어 둬요.
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeTouchInteractionStart|typeViewClicked|typeViewTextChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagReportViewIds|flagRetrieveInteractiveWindows|flagIncludeNotImportantViews"
+    android:canRetrieveWindowContent="true"
+    android:canPerformGestures="true"
+    android:notificationTimeout="200"
+    android:description="@string/grum_agent_desc"
+    android:summary="@string/grum_agent_summary" />

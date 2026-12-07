@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  http 를 허용하는 곳은 폰 안·집 안의 로컬 서버뿐이에요. 바깥 인터넷은 그대로 https 만 씁니다.
+    · 127.0.0.1 · localhost → 폰 안 앱(VoiceBag) · USB(adb reverse)로 이은 PC 구름 목소리 서버
+    · *.local                → 같은 Wi-Fi 의 PC 이름 (http://내PC.local:9880, mDNS)
+  사설 IP(192.168.x.x · 10.x.x.x · 172.16~31.x.x · 100.64~127.x.x)는 집·학교·카페마다 달라
+  여기에 미리 적을 수 없어요. 그 주소는 앱 본체(GrumOverlayPlugin.localHttp)가 소켓으로 직접 말합니다.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="true">local</domain>
+    </domain-config>
+</network-security-config>

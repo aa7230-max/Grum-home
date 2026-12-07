@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 🪐 구름 홈 아이콘 앞면: 고리 두른 행성 + 작은 별 (그림 파일 없이 벡터만) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 별빛 -->
+    <path android:pathData="M30,30 m-1.6,0 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0" android:fillColor="#5F7C92" />
+    <path android:pathData="M80,32 m-1.2,0 a1.2,1.2 0 1,0 2.4,0 a1.2,1.2 0 1,0 -2.4,0" android:fillColor="#5F7C92" />
+    <path android:pathData="M78,78 m-1.4,0 a1.4,1.4 0 1,0 2.8,0 a1.4,1.4 0 1,0 -2.8,0" android:fillColor="#46617A" />
+    <path android:pathData="M28,74 m-1,0 a1,1 0 1,0 2,0 a1,1 0 1,0 -2,0" android:fillColor="#46617A" />
+
+    <!-- 행성을 감싸는 고리(뒤쪽) -->
+    <path
+        android:pathData="M22,54 a32,11 0 1,0 64,0 a32,11 0 1,0 -64,0"
+        android:fillColor="#00000000"
+        android:strokeColor="#67B9C8"
+        android:strokeWidth="2.6"
+        android:strokeAlpha="0.55" />
+
+    <!-- 행성 -->
+    <path android:pathData="M74,54 a20,20 0 1,1 -40,0 a20,20 0 1,1 40,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="38"
+                android:startY="34"
+                android:endX="70"
+                android:endY="74">
+                <item android:offset="0" android:color="#C8F6F1" />
+                <item android:offset="0.55" android:color="#79D8D2" />
+                <item android:offset="1" android:color="#4E86C8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 행성 위의 광택 -->
+    <path
+        android:pathData="M44,48 a14,10 0 1,1 24,4 a20,20 0 0,0 -24,-4"
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.18" />
+
+    <!-- 고리(앞쪽): 행성 위를 지나가요 -->
+    <path
+        android:pathData="M22,54 a32,11 0 0,0 64,0"
+        android:fillColor="#00000000"
+        android:strokeColor="#A8ECE6"
+        android:strokeWidth="2.8" />
+</vector>

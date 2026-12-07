@@ -1,0 +1,89 @@
+name: Build Android APK
+on:
+  push:
+    branches: [main]
+    # 화면(www)·안드로이드·설정이 바뀔 때만 새 APK 를 만들어요. version.json 갱신 커밋은 여기 없어서 다시 돌지 않아요.
+    paths:
+      - 'www/**'
+      - 'android/**'
+      - 'capacitor.config.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Capacitor 안드로이드 본체 받기
+        run: npm ci
+
+      - name: 화면(www)을 앱 안으로
+        run: |
+          mkdir -p android/app/src/main/assets
+          rm -rf android/app/src/main/assets/public
+          cp -r www android/app/src/main/assets/public
+          cp capacitor.config.json android/app/src/main/assets/capacitor.config.json
+          echo '[]' > android/app/src/main/assets/capacitor.plugins.json
+
+      - name: 서명 열쇠 (Secret 에서)
+        env:
+          KS_B64: ${{ secrets.GRUM_KS_B64 }}
+        run: |
+          if [ -z "$KS_B64" ]; then echo "::error::GRUM_KS_B64 secret is missing"; exit 1; fi
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/grum-home.jks"
+          echo "GRUM_KS_FILE=$RUNNER_TEMP/grum-home.jks" >> "$GITHUB_ENV"
+
+      - name: APK 빌드
+        env:
+          GRUM_KS_PASS: ${{ secrets.GRUM_KS_PASS }}
+        run: |
+          chmod +x android/gradlew
+          cd android && ./gradlew assembleRelease -PgrumBuild=${{ github.run_number }}
+
+      - name: 릴리스에 올리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ github.event.head_commit.message }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk grum-home.apk
+          ls -la grum-home.apk
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest grum-home.apk \
+            --title "구름 홈 최신 (빌드 ${{ github.run_number }})" \
+            --notes "${NOTES:-수동 빌드}"
+
+      - name: version.json 갱신 (앱이 이 파일로 새 판을 알아요)
+        run: |
+          STAMP=$(date -u +%FT%TZ)
+          cat > version.json <<EOF
+          {
+            "versionCode": ${{ github.run_number }},
+            "versionName": "1.0.${{ github.run_number }}",
+            "apk": "https://github.com/${{ github.repository }}/releases/latest/download/grum-home.apk",
+            "builtAt": "$STAMP"
+          }
+          EOF
+          git config user.name "grum-home build"
+          git config user.email "actions@users.noreply.github.com"
+          git add version.json
+          git commit -m "🔖 구름 홈 빌드 ${{ github.run_number }} (1.0.${{ github.run_number }})" || echo "no change"
+          git push

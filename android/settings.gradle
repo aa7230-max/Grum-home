@@ -1,0 +1,4 @@
+include ':app'
+
+// Capacitor 안드로이드 본체만 씁니다 (플러그인은 이 저장소 안 Java 로 직접 등록해요).
+apply from: 'capacitor.settings.gradle'

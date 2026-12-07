@@ -1,0 +1,25 @@
+# 서명 열쇠는 절대 올리지 않아요
+*.jks
+*.keystore
+.ks-pass
+signing.properties
+
+# 설치물
+node_modules/
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+
+# 기타
+.DS_Store
+*.log
+test/__pycache__/
+
+# 빌드 결과물 (릴리스에만 올려요)
+*.apk
+*.aab

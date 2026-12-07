@@ -1,0 +1,74 @@
+# 🪐 구름 홈 (Grum Home)
+
+**대화창이 없는 초경량 안드로이드 홈(런처)** — 우주 홈 · 행성 궤도 앱 서랍 · 폰의 진짜 위젯 · 전 화면 손 시뮬레이션.
+
+구름 앱(`aa7230-max/clover`)에서 런처 부분만 떼어 내 **따로 설치되는 앱**으로 만들었어요.
+
+| 앱 | 패키지 | 맡는 일 |
+|---|---|---|
+| **구름** (`clover`) | `com.seacat.clover` | AI 대화 · 목소리 · 비서 서버 |
+| **구름 홈** (이 저장소) | `com.seacat.grumhome` | 런처 · 앱/위젯 관리 · 우주 홈 · 손 시뮬레이션 |
+| **소드 월드** (`Sward_world`) | 웹(PWA) | 게임 |
+
+- 두 앱은 패키지가 달라 **나란히 설치**되고, 런처에서 「구름」 아이콘을 누르면 구름 앱이 열려요(대화창은 구름 앱에만 있어요).
+- 이 앱 안에는 `index.html`(대화창) · 발성 랩 · VRM 3D 모델 · Piper/음성 모델이 **하나도 없어요.** 그래서 가볍고, 대화창이 실수로 튀어나오는 오류가 구조적으로 0이에요.
+
+## 지금 들어 있는 것
+
+- **🪐 홈 한 장**: 가운데 구름펫, 그 둘레를 도는 행성 궤도(앱 묶음), 하단 독, 검색·날씨·설정 한 줄
+- **📱 앱 서랍·검색**: 폰에 깔린 앱 전체 · 아이콘은 폰에서 직접 읽어요(`QUERY_ALL_PACKAGES`)
+- **🧩 진짜 안드로이드 위젯**: 삼성 캘린더·에브리타임·날씨 같은 폰 위젯을 홈에 그대로 올려요
+- **📅 월간 달력 위젯**: 폰 캘린더를 **직접** 읽어요(서버 토큰 필요 없음)
+- **✋ 전 화면 손 시뮬레이션**: 카메라로 손을 보고 커서·클릭·끌기·뒤로·최근 앱·볼륨·받아쓰기 (접근성 서비스 + 오버레이)
+- **📲 새 판 확인**: `version.json` 을 보고 새 판이 있으면 앱 안에서 APK 를 받아 설치
+
+## 폰에 설치
+
+1. [Releases](https://github.com/aa7230-max/Grum-home/releases/latest) 에서 **`grum-home.apk`** 를 받아 설치 (출처를 모르는 앱 허용).
+2. 폰 설정 → **기본 앱 → 홈 앱** → **구름 홈** 선택.
+3. 처음 한 번: 📅 달력 권한 허용(월간 달력 위젯), ✋ 손으로 조작을 켤 때 카메라·다른 앱 위에 표시·접근성(**구름 홈이 손을 따라 눌러 주기**)을 켜 주세요.
+
+## 갤럭시 패드 · Z 폴드
+
+- `AndroidManifest.xml` 에 `HOME`/`DEFAULT` 런처 인텐트와 `resizeableActivity="true"`, 회전·폴드·화면 크기 변화를 직접 처리하는 `configChanges` 가 들어 있어요.
+- `supports-screens` 를 small ~ xlarge 까지 열어 두어 폰(412×892)·Z 폴드 접힘/펼침·갤럭시 패드(884×1104, 1280×800)에서 **한 화면을 꽉 채워** 그려요. 화면이 바뀌어도 앱을 다시 만들지 않아요.
+
+## 빌드
+
+```bash
+npm ci                                    # @capacitor/android 만 씁니다
+mkdir -p android/app/src/main/assets
+rm -rf android/app/src/main/assets/public
+cp -r www android/app/src/main/assets/public
+cp capacitor.config.json android/app/src/main/assets/capacitor.config.json
+echo '[]' > android/app/src/main/assets/capacitor.plugins.json
+cd android && ./gradlew assembleRelease -PgrumBuild=1
+# -> android/app/build/outputs/apk/release/app-release.apk
+```
+
+- 서명 열쇠 `grum-home.jks` 는 **저장소에 넣지 않아요.** 로컬에서는 저장소 위(`../grum-home.jks`)에 두고 `GRUM_KS_FILE`·`GRUM_KS_PASS` 로 알려 주세요. GitHub Actions 에서는 Secret `GRUM_KS_B64`(base64) · `GRUM_KS_PASS` 에서 꺼내 씁니다. 같은 열쇠로 서명해야 새 판이 예전 판 위에 덮여 설치돼요(배치·설정이 남아요).
+- 빌드는 `com.seacat.grumhome` 패키지, 화면은 `www/launcher.html` 하나예요(`www/index.html` 은 앱이 먼저 여는 자리라 런처로 한 번 넘겨 줍니다).
+
+## 자동 빌드 · 업데이트
+
+`.github/workflows/android.yml` — main 에 `android/`·`www/` 등이 바뀌면 APK 를 만들어 **`구름 홈 최신`** 릴리스에 올리고 `version.json` 을 갱신해요.
+앱은 홈 설정(⚙) → **앱 업데이트** 에서 `version.json` 과 지금 판을 비교해 새 판을 알려 주고, 「새 판 설치」로 바로 받아 설치해요.
+
+## 폴더
+
+```
+www/                 런처 화면 (launcher.html · launcher.js · launcher-icons.js · native.js · sw.js · manifest)
+  img/red/           가운데 구름펫 그림 두 장 (13KB)
+android/             Capacitor 안드로이드 프로젝트
+  app/src/main/java/com/seacat/grumhome/
+    MainActivity.java        홈 화면(한 장)
+    GrumLauncherPlugin.java  앱 목록·아이콘·실행·검색·캘린더·날씨 자리·구름 앱 연결
+    GrumWidgetPlugin.java    폰의 진짜 위젯을 홈 위에
+    GrumOverlayPlugin.java   ✋ 손 조작 켜기/끄기
+    OverlayService.java      손 커서·미니맵·배지 (대화·펫 없음)
+    HandSwipe.java           MediaPipe 손 인식
+    GrumAgentService.java    접근성: 대신 누르기
+    GrumVoicePlugin.java     짧게 읽기·한 번 듣기
+    GrumUpdatePlugin.java    새 APK 받아 설치
+version.json         지금 배포된 판
+```
