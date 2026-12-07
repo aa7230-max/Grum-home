@@ -294,14 +294,20 @@
     ensureIcons(stale);
   }
 
+  /* 앱 목록을 못 읽은 까닭 — 조용히 빈 화면으로 두지 않고 화면에 그대로 알려 줘요 */
+  let lastAppsErr = '';
   async function fetchList() {
-    if (!L || !L.apps) return null;
+    if (!L || !L.apps) { lastAppsErr = '폰 쪽 앱 목록 연결이 없어요'; return null; }
     try {
       // 아이콘은 따로 받아요 (목록이 먼저 떠서 빨라요)
       const r = await L.apps({ icons: !L.icons, size: ICON_PX() });
       const list = (r && r.apps) || [];
+      lastAppsErr = list.length ? '' : '폰이 앱을 하나도 돌려주지 않았어요';
       return list.length ? list : null;
-    } catch (e) { return null; }
+    } catch (e) {
+      lastAppsErr = String((e && (e.message || e.code)) || e || '알 수 없는 오류');
+      return null;
+    }
   }
   function saveList() {
     store.set(K.apps, { at: Date.now(), v: 2, list: S.apps.map(a => ({ pkg: a.pkg, label: a.label, kind: a.kind, act: a.act, sys: a.sys })) });
@@ -319,15 +325,16 @@
     if (list) { applyApps(list, false); saveList(); hydrateIcons(); return; }
     if (good) { applyApps(cached.list, true); hydrateIcons(); toast('앱 목록을 새로 읽지 못해 기억해 둔 목록을 보여 줘요'); return; }
     if (!isNative) { S.demo = true; applyApps(demoApps(), false); return; }
-    // 폰 앱인데 목록을 못 읽었어요: 빈 화면 대신 한 번 더 조용히 시도해요
+    // 폰 앱인데 목록을 못 읽었어요: 빈 화면 대신 한 번 더 조용히 시도하고, 까닭은 화면에도 남겨요
     S.demo = false; applyApps([], false);
-    setTimeout(() => { if (!S.apps.length) refreshList(false); }, 1200);
+    toast('앱 목록을 불러오지 못했어요: ' + lastAppsErr, 4000);
+    setTimeout(() => { if (!S.apps.length) refreshList(true); }, 1200);
   }
   async function refreshList(quiet) {
     if (!L || !L.apps) { if (!quiet) toast('폰 앱에서 새로고침할 수 있어요'); return; }
     if (!quiet) toast('앱 목록을 새로 읽는 중…');
     const list = await fetchList();
-    if (!list) { if (!quiet) toast('앱 목록을 읽지 못했어요'); return; }
+    if (!list) { if (!quiet) toast('앱 목록을 읽지 못했어요: ' + lastAppsErr, 3600); return; }
     applyApps(list, false); saveList();
     await ensureIcons(true);
     if (!quiet) toast('앱 ' + list.length + '개를 새로 읽었어요');
@@ -340,7 +347,7 @@
     // 아이콘은 이번에 한꺼번에 새로 구워요
     try { await streamIcons(true); } catch (e) { }
     if (list) toast('앱 ' + list.length + '개를 새로 읽었어요');
-    else toast('앱 목록을 읽지 못했어요');
+    else toast('앱 목록을 읽지 못했어요: ' + lastAppsErr, 3600);
   }
   function applyApps(list, cached) {
     S.booting = false;                       // 이제 진짜 앱 목록이에요
@@ -3466,6 +3473,8 @@
     if (!$('sat').classList.contains('hidden')) { closeSat(); return true; }
     if (!$('dockpick').classList.contains('hidden')) { closeDockPick(); return true; }
     if (!$('pick').classList.contains('hidden')) { closePick(); return true; }
+    // 📅 그날 일정 시트도 뒤로가기·Esc 로 닫혀야 해요 (닫기 단추를 찾지 않아도)
+    if (!$('calday').classList.contains('hidden')) { $('calday').classList.add('hidden'); return true; }
     if (!$('ring').classList.contains('hidden')) { closeRing(); return true; }
     if (!$('sheet').classList.contains('hidden')) { $('sheet').classList.add('hidden'); return true; }
     if (S.view === 'drawer') { showView('home'); return true; }

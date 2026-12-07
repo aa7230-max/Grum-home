@@ -21,6 +21,18 @@
 `.github/workflows/android.yml` 이 main 에 올리면 APK 를 만들어 `구름 홈 최신` 릴리스에 올리고 `version.json` 을 갱신해요.
 로컬 빌드는 README 의 「빌드」를 보세요.
 
+## v1.0.4 (2026-12-07)
+
+- **실기기에서 앱이 1/9개(내장 4개)만 뜨고 앱 목록·위젯·손 조작이 모두 먹통이던 원인을 고쳤어요.**
+  `android/app/build.gradle` 의 release 에 `minifyEnabled true`·`shrinkResources true` 가 켜져 있는데
+  `proguard-rules.pro` 에 Capacitor 플러그인 keep 규칙이 없어서, R8 이 `GrumLauncherPlugin.apps()`·`openClover()`·`calendar()` 같은
+  `@PluginMethod` 들과 MediaPipe 클래스를 전부 지워 버렸어요(웹은 이름으로 부르니 못 찾음).
+- release 는 이제 **`minifyEnabled false` · `shrinkResources false`** — 리플렉션으로 부르는 것을 아예 줄이지 않아요(APK 약 27.9MB).
+- 나중에 줄이기를 켜도 안전하도록 `proguard-rules.pro` 에 `com.seacat.grumhome.**`, `com.getcapacitor.**`, `@PluginMethod`, `com.google.mediapipe.**` keep 규칙을 넣어 뒀어요.
+- 앱 목록을 못 읽으면 조용히 빈 화면으로 두지 않고 **까닭을 토스트로 보여 줘요** (`앱 목록을 불러오지 못했어요: …`).
+- 📅 달력의 그날 일정 시트가 **뒤로가기·Esc 로도 닫히게** 했어요.
+- `test/touch_check.py` — 궤도·독·서랍·설정 시트·달력 날짜를 실제로 눌러 확인(콘솔 오류 0).
+
 ## v1.0.3 (2026-12-07)
 
 - 실기기에서 상단 바·독 테두리만 남고 가운데가 비던 문제(초기화 멈춤)를 고쳤어요.

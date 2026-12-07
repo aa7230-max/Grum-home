@@ -8,8 +8,10 @@ android {
         applicationId "com.seacat.grumhome"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode((project.findProperty('grumBuild') ?: '3') as Integer)
-        versionName "1.0." + (project.findProperty('grumBuild') ?: '3')
+        // 판 번호: 기본 4(=1.0.4). 필요하면 -PgrumBuild=4 로 바꿔요.
+        def grumBuild = (project.findProperty('grumBuild') ?: '4') as Integer
+        versionCode grumBuild
+        versionName (project.findProperty('grumVersionName') ?: ('1.0.' + grumBuild))
         resourceConfigurations += ['ko', 'en']
         // 🪶 초경량: 폰·탭(arm)만 넣어요. 에뮬레이터용 x86 라이브러리(약 21MB)는 넣지 않아요.
         ndk {
@@ -34,8 +36,11 @@ android {
             signingConfig signingConfigs.grum
         }
         release {
-            minifyEnabled true
-            shrinkResources true
+            // ⚠️ R8(코드 줄이기)을 끄는 이유: Capacitor 플러그인은 이름으로 찾아 부르고(@CapacitorPlugin/@PluginMethod),
+            //    MediaPipe·WebView 도 리플렉션을 써요. 켜면 플러그인 메서드가 사라져 앱 목록(0개)·위젯·손 조작이 먹통이 돼요.
+            //    proguard-rules.pro 에 keep 규칙을 넣어 두었지만, 안전을 위해 줄이기 자체를 끕니다.
+            minifyEnabled false
+            shrinkResources false
             signingConfig signingConfigs.grum
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

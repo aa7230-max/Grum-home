@@ -1,4 +1,4 @@
-"""구름 홈 1.0.3 — 실기기(네이티브) 흉내 점검
+"""구름 홈 1.0.4 — 실기기(네이티브) 흉내 점검
 
 앱(Capacitor)이 여는 www/index.html 을 그대로 열고, window.Capacitor 를 진짜처럼 흉내 내요.
   1) native   : 플러그인이 모두 정상 응답 → 별·성운·독·페이지 점·홈이 다 그려지고 콘솔 오류 0
@@ -59,8 +59,8 @@ MOCK_JS = r"""
     handSwipe: () => ({ ok: true }),
     handTune: () => ({ flipX: false, flipY: false, speed: 1, rear: false }),
     handCam: () => ({ ok: true }),
-    info: () => ({ versionCode: 3, versionName: '1.0.3' }),
-    check: () => ({ versionCode: 3 }),
+    info: () => ({ versionCode: 4, versionName: '1.0.4' }),
+    check: () => ({ versionCode: 4 }),
     speak: () => ({ ok: true }),
     stop: () => ({ ok: true }),
     listenOnce: () => ({ text: '' })
@@ -168,7 +168,7 @@ def run_case(browser, name, w=412, h=892, mode="native", break_bind=False):
     page.goto(URL, wait_until="load")
     page.wait_for_timeout(3000)
     info = check(page)
-    shot = os.path.join(OUT, "grum-home-v103-" + name + ".png")
+    shot = os.path.join(OUT, "grum-home-v104-" + name + ".png")
     page.screenshot(path=shot)
     ctx.close()
     return {"case": name, "size": f"{w}x{h}", "mode": mode, "info": info,
