@@ -119,11 +119,13 @@ def check(page):
       const painted = id => {
         const c = document.getElementById(id);
         if (!c || !c.width || !c.height) return 0;
-        const g = c.getContext('2d');
-        const d = g.getImageData(0, 0, c.width, c.height).data;
-        let n = 0;
-        for (let i = 3; i < d.length; i += 4 * 97) if (d[i] > 8) n++;
-        return n;
+        try {
+          const g = c.getContext('2d');
+          const d = g.getImageData(0, 0, c.width, c.height).data;
+          let n = 0;
+          for (let i = 3; i < d.length; i += 4 * 97) if (d[i] > 8) n++;
+          return n;
+        } catch (e) { return -2; }   // 다른 출처 그림이 그려져 읽기만 막힌 경우 = 그려졌다는 뜻
       };
       return {
         url: location.href,
@@ -133,6 +135,7 @@ def check(page):
         apps: window.GrumHome ? window.GrumHome.S.apps.length : -1,
         starsVisible: vis(q('#stars')), starsPainted: painted('stars'),
         nebulaVisible: vis(q('#nebula')), nebulaPainted: painted('nebula'),
+        orbitPainted: painted('orbit'),
         dots: q('#dots') ? q('#dots').children.length : -1,
         dockApps: q('#dock') ? q('#dock').querySelectorAll('.app').length : -1,
         homeApps: q('#home') ? q('#home').querySelectorAll('.app').length : -1,
@@ -193,6 +196,8 @@ def main():
             bad.append((c["case"], "boot"))
         if not (i["starsPainted"] > 5 and i["nebulaPainted"] > 20):
             bad.append((c["case"], "canvas"))
+        if i["orbitPainted"] == 0:
+            bad.append((c["case"], "pet"))
         if i["dots"] < 2 or i["dockApps"] < 1:
             bad.append((c["case"], "home"))
         if c["page_errors"]:

@@ -8,8 +8,8 @@ android {
         applicationId "com.seacat.grumhome"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode((project.findProperty('grumBuild') ?: '1') as Integer)
-        versionName "1.0." + (project.findProperty('grumBuild') ?: '1')
+        versionCode((project.findProperty('grumBuild') ?: '3') as Integer)
+        versionName "1.0." + (project.findProperty('grumBuild') ?: '3')
         resourceConfigurations += ['ko', 'en']
         // 🪶 초경량: 폰·탭(arm)만 넣어요. 에뮬레이터용 x86 라이브러리(약 21MB)는 넣지 않아요.
         ndk {
