@@ -5,7 +5,9 @@
   'use strict';
   const cap = window.Capacitor;
   const isApp = !!(cap && cap.isNativePlatform && cap.isNativePlatform());
-  const P = isApp && cap.registerPlugin ? cap.registerPlugin('GrumNative') : null;
+  /* 실기기 native-bridge.js 는 Capacitor.Plugins.GrumNative 로만 넣어 줘요(registerPlugin 없음). */
+  const P = !isApp ? null
+    : (cap.Plugins && cap.Plugins.GrumNative) || (typeof cap.registerPlugin === 'function' ? (() => { try { return cap.registerPlugin('GrumNative'); } catch (e) { return null; } })() : null);
 
   window.Native = {
     isApp,

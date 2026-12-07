@@ -8,11 +8,22 @@
   const isNative = !!(cap && cap.isNativePlatform && cap.isNativePlatform());
   /* 플러그인 연결도 하나가 실패해도 나머지 화면은 그대로 뜨게 따로 감싸요.
      (실기기 WebView 에서 registerPlugin 이 예외를 던져 화면이 통째로 비는 일 방지) */
+  /* 플러그인 찾기: 실기기 WebView 의 native-bridge.js 는 `Capacitor.Plugins.<이름>` 만 넣어 주고
+     `registerPlugin` 함수는 없어요. 그래서 두 길을 다 열어 둬요(있으면 Plugins 를 먼저).
+     (isPluginAvailable 은 bridge 구현에 따라 false 일 수 있어서 쓰지 않아요.) */
+  const plug = name => {
+    if (!cap) return null;
+    if (cap.Plugins && cap.Plugins[name]) return cap.Plugins[name];
+    if (typeof cap.registerPlugin === 'function') {
+      try { return cap.registerPlugin(name); } catch (e) { }
+    }
+    return null;
+  };
   let L = null, OV = null, WPLUG = null, UP = null;
-  try { L = isNative && cap.registerPlugin ? cap.registerPlugin('GrumLauncher') : null; } catch (e) { console.error('[구름 홈] GrumLauncher 연결 실패', e); }
-  try { OV = isNative && cap.isPluginAvailable && cap.isPluginAvailable('GrumOverlay') ? cap.registerPlugin('GrumOverlay') : null; } catch (e) { console.error('[구름 홈] GrumOverlay 연결 실패', e); }
-  try { WPLUG = isNative && cap.isPluginAvailable && cap.isPluginAvailable('GrumWidgets') ? cap.registerPlugin('GrumWidgets') : null; } catch (e) { console.error('[구름 홈] GrumWidgets 연결 실패', e); }
-  try { UP = isNative && cap.isPluginAvailable && cap.isPluginAvailable('GrumUpdate') ? cap.registerPlugin('GrumUpdate') : null; } catch (e) { console.error('[구름 홈] GrumUpdate 연결 실패', e); }
+  try { L = isNative ? plug('GrumLauncher') : null; } catch (e) { console.error('[구름 홈] GrumLauncher 연결 실패', e); }
+  try { OV = isNative ? plug('GrumOverlay') : null; } catch (e) { console.error('[구름 홈] GrumOverlay 연결 실패', e); }
+  try { WPLUG = isNative ? plug('GrumWidgets') : null; } catch (e) { console.error('[구름 홈] GrumWidgets 연결 실패', e); }
+  try { UP = isNative ? plug('GrumUpdate') : null; } catch (e) { console.error('[구름 홈] GrumUpdate 연결 실패', e); }
 
   const S = {
     apps: [], byPkg: new Map(), use: {}, pin: [], dockPin: [], q: '', cat: '',
@@ -5298,7 +5309,9 @@
           if (manual) toast('🆕 구름 홈 새 판 ' + upVer + ' — 「새 판 설치」를 눌러 주세요');
           return;
         }
-        if (upDesc) upDesc.textContent = '지금이 가장 새 판이에요' + (cur ? ' (' + cur.versionName + ')' : '');
+        if (upDesc) upDesc.textContent = cur
+          ? '지금 판 ' + cur.versionName + ' (빌드 ' + cur.versionCode + ') · 가장 새 판이에요'
+          : '지금이 가장 새 판이에요';
         if (manual) toast('지금이 가장 새 판이에요' + (cur ? ' · ' + cur.versionName : ''));
       } catch (e) { if (manual) toast('업데이트를 확인하지 못했어요 (인터넷을 확인해 주세요)'); }
     }

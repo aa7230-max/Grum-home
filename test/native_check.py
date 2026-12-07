@@ -59,8 +59,8 @@ MOCK_JS = r"""
     handSwipe: () => ({ ok: true }),
     handTune: () => ({ flipX: false, flipY: false, speed: 1, rear: false }),
     handCam: () => ({ ok: true }),
-    info: () => ({ versionCode: 4, versionName: '1.0.4' }),
-    check: () => ({ versionCode: 4 }),
+    info: () => ({ versionCode: 5, versionName: '1.0.5' }),
+    check: () => ({ versionCode: 5 }),
     speak: () => ({ ok: true }),
     stop: () => ({ ok: true }),
     listenOnce: () => ({ text: '' })
@@ -98,6 +98,22 @@ MOCK_JS = r"""
         };
       }
     });
+  }
+  /* 실기기 Capacitor 8 Android WebView 의 native-bridge.js 와 똑같은 모양:
+     registerPlugin · isPluginAvailable 은 **아예 없고** Plugins.<이름> 만 있어요. */
+  if (MODE === 'bridge') {
+    window.Capacitor = {
+      isNativePlatform: () => true,
+      getPlatform: () => 'android',
+      Plugins: {
+        GrumLauncher: makePlugin('GrumLauncher'),
+        GrumOverlay: makePlugin('GrumOverlay'),
+        GrumWidgets: makePlugin('GrumWidgets'),
+        GrumUpdate: makePlugin('GrumUpdate'),
+        GrumNative: makePlugin('GrumNative')
+      }
+    };
+    return;
   }
   window.Capacitor = {
     isNativePlatform: () => true,
@@ -176,6 +192,79 @@ def run_case(browser, name, w=412, h=892, mode="native", break_bind=False):
             "page_errors": pageerrs[:10], "screenshot": shot}
 
 
+def run_bridge(browser, w=412, h=892):
+    """실기기 native-bridge.js 모양(registerPlugin 없음 · Plugins 만)에서 설정 화면·앱 수·터치·달력 확인."""
+    ctx = browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=2,
+                              is_mobile=w < 500, has_touch=True, locale="ko-KR")
+    page = ctx.new_page()
+    errs, pageerrs = [], []
+    page.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+    page.on("pageerror", lambda e: pageerrs.append(str(e)))
+    page.add_init_script("window.__GRUM_MOCK_MODE = 'bridge';")
+    page.add_init_script(MOCK_JS)
+    page.route("**/version.json*", lambda r: r.fulfill(
+        status=200, content_type="application/json",
+        body=json.dumps({"versionCode": 5, "versionName": "1.0.5",
+                         "apk": "https://github.com/aa7230-max/Grum-home/releases/latest/download/grum-home.apk"})))
+    page.goto(URL, wait_until="load")
+    page.wait_for_function("() => !!window.GRUM_BOOT_OK", timeout=15000)
+    page.wait_for_timeout(1500)
+
+    apps = page.evaluate("() => window.GrumHome.S.apps.length")
+
+    # ⚙ 설정 시트 — 구름 앱 연결 · 앱 목록 · 지금 판
+    page.click("#setbtn")
+    page.wait_for_timeout(900)
+    page.click("#upcheck")
+    page.wait_for_timeout(1200)
+    sheet = page.evaluate("""() => ({
+        open: !document.querySelector('#sheet').classList.contains('hidden'),
+        clover: (document.querySelector('#cloverstate')||{}).textContent || '',
+        update: (document.querySelector('#updesc')||{}).textContent || '',
+        appdesc: (document.querySelector('#appdesc')||{}).textContent || '',
+        upbtn: (document.querySelector('#upcheck')||{}).textContent || ''
+      })""")
+    page.screenshot(path=os.path.join(OUT, "grum-home-v105-bridge-settings.png"))
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(500)
+
+    # 👆 하단 독 앱을 실제로 눌러 열기
+    dock = page.evaluate("""() => {
+        const e = [...document.querySelectorAll('#dock .app')].find(x => /^com\\./.test(x.dataset.pkg || ''));
+        if (!e) return null;
+        const r = e.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, pkg: e.dataset.pkg };
+      }""")
+    if dock:
+        page.mouse.move(dock["x"], dock["y"]); page.mouse.down(); page.wait_for_timeout(60); page.mouse.up()
+        page.wait_for_timeout(800)
+    toast = page.evaluate("() => (document.getElementById('toast') || {}).textContent || ''")
+
+    # 📅 월간 달력 위젯 → 날짜 누르면 그날 일정 시트
+    page.evaluate("window.GrumHome.addWidget('month')")
+    page.wait_for_timeout(900)
+    days = page.evaluate("() => document.querySelectorAll('#home [data-day]').length")
+    cell = page.evaluate("""() => {
+        const e = [...document.querySelectorAll('#home [data-day]')][2];
+        if (!e) return null;
+        const r = e.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, day: e.dataset.day };
+      }""")
+    if cell:
+        page.mouse.move(cell["x"], cell["y"]); page.mouse.down(); page.wait_for_timeout(60); page.mouse.up()
+        page.wait_for_timeout(800)
+    cal = page.evaluate("""() => ({
+        open: !document.getElementById('calday').classList.contains('hidden'),
+        title: (document.getElementById('caldayttl')||{}).textContent || ''
+      })""")
+    page.screenshot(path=os.path.join(OUT, "grum-home-v105-bridge-home.png"))
+    ctx.close()
+    return {"case": "bridge-" + str(w), "size": f"{w}x{h}", "mode": "bridge", "apps": apps,
+            "sheet": sheet, "dock_pkg": dock and dock["pkg"], "toast": toast,
+            "cal": cal, "cal_days": days,
+            "console_errors": errs[:10], "page_errors": pageerrs[:10]}
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     with sync_playwright() as p:
@@ -187,6 +276,7 @@ def main():
             run_case(browser, "bindfail-412", break_bind=True),
             run_case(browser, "regthrow-412", mode="register-throw"),
         ]
+        bridges = [run_bridge(browser), run_bridge(browser, 884, 1104)]
         browser.close()
     print(json.dumps(cases, ensure_ascii=False, indent=1))
     bad = []
@@ -206,6 +296,24 @@ def main():
             bad.append((c["case"], "console"))
         if i["booterr"]:
             bad.append((c["case"], "booterr"))
+    # 🎯 실기기(native-bridge) 모양 점검 — 여기가 이번 수정의 핵심
+    for b in bridges:
+        s = b["sheet"]
+        if b["apps"] != 26:
+            bad.append((b["case"], "apps=%s" % b["apps"]))
+        if "설치됨" not in s["clover"]:
+            bad.append((b["case"], "clover=" + s["clover"]))
+        if "1.0.5" not in s["update"] or "빌드 5" not in s["update"]:
+            bad.append((b["case"], "update=" + s["update"]))
+        if "개 앱" not in s["appdesc"] or "새로고칩" in s["appdesc"] or s["appdesc"].startswith("새로 깐"):
+            bad.append((b["case"], "appdesc=" + s["appdesc"]))
+        if not s["open"]:
+            bad.append((b["case"], "sheet 닫힘"))
+        if b["console_errors"] or b["page_errors"]:
+            bad.append((b["case"], "errors"))
+        if b["cal"]["open"] is not True or b["cal_days"] < 28:
+            bad.append((b["case"], "달력"))
+    print(json.dumps({"bridge": bridges}, ensure_ascii=False, indent=1))
     print("BAD", bad)
     return 1 if bad else 0
 
