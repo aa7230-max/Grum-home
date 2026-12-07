@@ -120,8 +120,6 @@ def main():
           return { tmoney: hit.slice(0, 3), sol: sol.slice(0, 3), noise };
         }""")
 
-        def _top_resolve(text):
-            return page.evaluate("(t) => { const a = window.GrumHome.resolveApp(t); return a ? a.label : null; }", text)
         print("phonetic(Tmoney/Sol):", phon)
         if "Tmoney" not in phon["tmoney"]:
             fails.append("'티머니' 로 Tmoney(사전에 없는 이름)가 안 걸림: " + str(phon["tmoney"]))
