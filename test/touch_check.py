@@ -73,7 +73,7 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     rows = []
     with sync_playwright() as p:
-        browser = p.chromium.launch(args=["--no-sandbox"])
+        browser = p.chromium.launch(args=["--no-sandbox"], **({"executable_path": os.environ["GRUM_CHROME"]} if os.environ.get("GRUM_CHROME") else {}))
         ctx = browser.new_context(viewport={"width": 412, "height": 892}, device_scale_factor=2,
                                   is_mobile=True, has_touch=True, locale="ko-KR")
         page = ctx.new_page()

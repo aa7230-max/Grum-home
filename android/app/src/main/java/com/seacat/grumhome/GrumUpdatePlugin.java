@@ -25,6 +25,19 @@ import java.net.URL;
 @CapacitorPlugin(name = "GrumUpdate")
 public class GrumUpdatePlugin extends Plugin {
     private volatile boolean busy = false;
+    /** 📲 이 앱만 업데이트해요. 다른 저장소(구름 앱 aa7230-max/clover 등) 파일은 절대 받지 않아요. */
+    static final String REPO = "aa7230-max/Grum-home";
+    static final String PKG = "com.seacat.grumhome";
+
+    /** 받아도 되는 주소인가: 오직 구름 홈(Grum-home) 릴리스의 파일만 */
+    static boolean allowedUrl(String url) {
+        if (url == null) return false;
+        String u = url.trim();
+        if (!u.startsWith("https://")) return false;
+        if (u.contains("aa7230-max/clover")) return false;                 // 구름 앱 주소는 거부
+        if (u.startsWith("https://github.com/" + REPO + "/")) return true; // 이 저장소의 릴리스
+        return u.startsWith("https://objects.githubusercontent.com/");        // 릴리스 파일의 실제 저장 주소(리다이렉트)
+    }
 
     @PluginMethod
     public void info(PluginCall call) {
@@ -42,7 +55,7 @@ public class GrumUpdatePlugin extends Plugin {
     @PluginMethod
     public void install(final PluginCall call) {
         final String url = call.getString("url", "");
-        if (!url.startsWith("https://github.com/") && !url.startsWith("https://objects.githubusercontent.com/")) { call.reject("bad url"); return; }
+        if (!allowedUrl(url)) { call.reject("bad url"); return; }
         final Context c = getContext();
         if (Build.VERSION.SDK_INT >= 26 && !c.getPackageManager().canRequestPackageInstalls()) {
             // one-time switch: "allow installs from this app"
@@ -69,6 +82,12 @@ public class GrumUpdatePlugin extends Plugin {
                     }
                 }
                 if (total > 0 && got != total) throw new Exception("incomplete");
+                // 🔒 받은 파일이 정말 '구름 홈'인지 확인해요: 다른 앱(구름 등)의 APK 를 설치해 버리는 일을 막아요
+                android.content.pm.PackageInfo ai = c.getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), 0);
+                if (ai == null || !PKG.equals(ai.packageName)) {
+                    apk.delete();
+                    throw new Exception("구름 홈 파일이 아니라서 설치하지 않았어요" + (ai == null ? "" : " (" + ai.packageName + ")"));
+                }
                 try { c.getSharedPreferences("grum_overlay", Context.MODE_PRIVATE).edit().putBoolean("restartAfterUpdate", OverlayService.running).apply(); } catch (Exception e) {}
                 if (sessionInstall(c, apk)) { call.resolve(); return; }
                 Uri u = FileProvider.getUriForFile(c, c.getPackageName() + ".fileprovider", apk);

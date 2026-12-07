@@ -182,6 +182,7 @@ public class GrumAgentService extends AccessibilityService {
 
     // ───── 🧲 자석: 지금 화면의 버튼·앱 아이콘 자리를 모아 커서를 중심으로 끌어당겨요 ─────
     private static volatile java.util.List<float[]> snapPts = java.util.Collections.emptyList();
+    private static volatile float[] webPts = null;        // 🧲 런처 웹이 알려 준 아이콘 자리(0~1 쌍)
     private static volatile int snapW = 0, snapH = 0;
     private static volatile boolean snapBig = false;      // 펼친 화면이면 반경을 조금 넓게
     private boolean snapOn = false;
@@ -213,7 +214,9 @@ public class GrumAgentService extends AccessibilityService {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) { snapPts = java.util.Collections.emptyList(); return; }
         CharSequence pk = root.getPackageName();
-        if (pk != null && pk.toString().equals(getPackageName())) {
+        boolean mineWin = pk != null && pk.toString().equals(getPackageName());
+        if (!mineWin) webPts = null;      // 다른 앱 화면에서는 홈 아이콘 자석 목표를 지워요 (엉뚱한 곳에 붙지 않게)
+        if (mineWin) {
             // 구름 앱 본체(전체 화면)는 자석 대상으로 삼고, 떠 있는 작은 대화창·설정창은 빼요
             android.graphics.Rect rr = new android.graphics.Rect();
             root.getBoundsInScreen(rr);
@@ -261,6 +264,8 @@ public class GrumAgentService extends AccessibilityService {
      * 돌려주는 값: {중심 x, 중심 y, 당기는 세기 0~1}. 가까운 요소가 없으면 null.
      */
     static float[] handSnap(float nx, float ny, float predX, float predY) {
+        float[] web = snapWeb(nx, ny, predX, predY);   // 🧲 홈 화면 아이콘(웹이 아는 자리) 먼저
+        if (web != null) return web;
         java.util.List<float[]> t = snapPts;
         int W = snapW, H = snapH;
         if (t == null || t.isEmpty() || W <= 0 || H <= 0) { snapLastX = Float.NaN; return null; }
@@ -296,6 +301,36 @@ public class GrumAgentService extends AccessibilityService {
         if (best == null) { snapLastX = Float.NaN; return null; }
         snapLastX = best[0]; snapLastY = best[1];
         return new float[]{best[0] / W, best[1] / H, bestStr};
+    }
+
+    /**
+     * 🧲 런처 웹(launcher.js)이 알려 준 아이콘·단추 자리로 끌어당겨요.
+     * 궤도 위 행성은 접근성 노드가 없어도 웹이 좌표를 알려 주니 클릭 성공률이 올라가요.
+     */
+    static float[] snapWeb(float nx, float ny, float predX, float predY) {
+        float[] t = webPts;
+        int W = snapW, H = snapH;
+        if (t == null || t.length < 2 || W <= 0 || H <= 0) return null;
+        float px = (nx + predX) * W, py = (ny + predY) * H;
+        float rad = W * (snapBig ? 0.060f : 0.048f);     // 아이콘 반경 + 여유
+        float best = 1e9f; float bx = 0, by = 0;
+        for (int i = 0; i + 1 < t.length; i += 2) {
+            if (t[i] < 0) continue;
+            float dx = px - t[i] * W, dy = py - t[i + 1] * H;
+            float d = (float) Math.hypot(dx, dy);
+            if (d > rad) continue;
+            if (d < best) { best = d; bx = t[i] * W; by = t[i + 1] * H; }
+        }
+        if (best > 1e8f) return null;
+        snapLastX = bx; snapLastY = by;
+        float k = 1f - Math.min(1f, best / rad);
+        return new float[]{bx / W, by / H, 0.72f + 0.24f * k};
+    }
+
+    /** 🧲 런처 화면이 아이콘 자리(0~1 쌍)를 알려 줘요. null/빈 값이면 지우기 */
+    static void handWebTargets(float[] pts) {
+        if (pts == null || pts.length < 2) { webPts = null; return; }
+        webPts = pts;
     }
 
     /**

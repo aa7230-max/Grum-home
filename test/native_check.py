@@ -59,8 +59,9 @@ MOCK_JS = r"""
     handSwipe: () => ({ ok: true }),
     handTune: () => ({ flipX: false, flipY: false, speed: 1, rear: false }),
     handCam: () => ({ ok: true }),
-    info: () => ({ versionCode: 5, versionName: '1.0.5' }),
-    check: () => ({ versionCode: 5 }),
+    handTargets: () => ({ ok: true, n: 0 }),
+    info: () => ({ versionCode: 6, versionName: '1.0.6' }),
+    check: () => ({ versionCode: 6 }),
     speak: () => ({ ok: true }),
     stop: () => ({ ok: true }),
     listenOnce: () => ({ text: '' })
@@ -204,7 +205,7 @@ def run_bridge(browser, w=412, h=892):
     page.add_init_script(MOCK_JS)
     page.route("**/version.json*", lambda r: r.fulfill(
         status=200, content_type="application/json",
-        body=json.dumps({"versionCode": 5, "versionName": "1.0.5",
+        body=json.dumps({"versionCode": 6, "versionName": "1.0.6",
                          "apk": "https://github.com/aa7230-max/Grum-home/releases/latest/download/grum-home.apk"})))
     page.goto(URL, wait_until="load")
     page.wait_for_function("() => !!window.GRUM_BOOT_OK", timeout=15000)
@@ -268,7 +269,7 @@ def run_bridge(browser, w=412, h=892):
 def main():
     os.makedirs(OUT, exist_ok=True)
     with sync_playwright() as p:
-        browser = p.chromium.launch(args=["--no-sandbox"])
+        browser = p.chromium.launch(args=["--no-sandbox"], **({"executable_path": os.environ["GRUM_CHROME"]} if os.environ.get("GRUM_CHROME") else {}))
         cases = [
             run_case(browser, "native-412"),
             run_case(browser, "native-pad", 884, 1104),
@@ -303,7 +304,7 @@ def main():
             bad.append((b["case"], "apps=%s" % b["apps"]))
         if "설치됨" not in s["clover"]:
             bad.append((b["case"], "clover=" + s["clover"]))
-        if "1.0.5" not in s["update"] or "빌드 5" not in s["update"]:
+        if "1.0.6" not in s["update"] or "빌드 6" not in s["update"]:
             bad.append((b["case"], "update=" + s["update"]))
         if "개 앱" not in s["appdesc"] or "새로고칩" in s["appdesc"] or s["appdesc"].startswith("새로 깐"):
             bad.append((b["case"], "appdesc=" + s["appdesc"]))

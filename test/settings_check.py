@@ -9,7 +9,7 @@ BASE = os.environ.get("GRUM_TEST_URL", "http://127.0.0.1:8781/launcher.html")
 OUT = "/workspace/downloads"
 
 with sync_playwright() as p:
-    b = p.chromium.launch(args=["--no-sandbox"])
+    b = p.chromium.launch(args=["--no-sandbox"], **({"executable_path": os.environ["GRUM_CHROME"]} if os.environ.get("GRUM_CHROME") else {}))
     ctx = b.new_context(viewport={"width": 412, "height": 892}, device_scale_factor=2,
                         is_mobile=True, has_touch=True, locale="ko-KR")
     page = ctx.new_page()

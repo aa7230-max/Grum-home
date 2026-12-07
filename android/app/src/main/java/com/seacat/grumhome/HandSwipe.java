@@ -70,8 +70,13 @@ import java.util.List;
  * - 배터리: 손이 움직이거나 핀치 중일 때만 1초에 약 30번 보고, 손이 멈추면 15번, 안 보이면 6번으로 줄여요.
  *   5분 동안 손이 안 보이면 스스로 꺼져요.
  * - 화면 모양(펼친 Z 폴드 / 접힌 바)에 따라 커서 감도와 자석 반경을 스스로 맞춰요.
- * - 카메라 화면 가운데 68%(가장자리 여백 16%씩)를 폰 화면 0~100%로 매핑해요. 손을 조금만 움직이거나
+ * - 카메라 화면 가운데만(가장자리 여백 16~20%씩 크롭) 폰 화면 0~100%로 매핑해요. 손을 조금만 움직이거나
  *   멀리서 작게 비춰도 화면 구석까지 닿고, 손이 프레임 가장자리로 가서 놓치는 일이 줄어요.
+ *   (v1.0.6) 아래쪽은 여백을 조금 더 넓히고(20%) 아래로 살짝 늘여, 화면 맨 아랫단·독까지 손이 닿아요.
+ * - (v1.0.6) ⏸ 엄지+중지 클러치: 엄지와 중지를 맞대고 있는 동안은 커서를 멈춰요. 쓸어넘긴 뒤 손을
+ *   되돌릴 때 반대로 다시 쓸리는 일이 없고, 되돌린 자리에서 떼면 거기서부터 다시 움직여요.
+ * - (v1.0.6) ✊ 클릭은 주먹을 쥐기 0.17초 전에 가리키던 자리에 잠가요(손끝이 말려도 아래로 밀리지 않아요).
+ *   엄지+검지 두 번 톡톡(더블 핀치)도 클릭이에요. 🎯 설정에서 주먹만 / 핀치만 / 둘 다 고를 수 있어요.
  *
  * 방향: 카메라 원본은 센서 방향으로 누워 있어요. 안드로이드 표준 공식
  *   전면 = (센서각 + 화면회전) % 360 을 돌린 뒤 좌우만 거울(postScale(-1,1))
@@ -116,6 +121,8 @@ public class HandSwipe {
         default void onVolume(int steps) { }
         /** 🏷 지금 인식 중인 제스처 ("🖐️ 이동", "🤏 클릭/끌기", "⏸️ 일시정지" …). 빈 문자열이면 숨겨요 */
         default void onGesture(String tag) { }
+        /** ✋ 손 조작이 스스로 꺼졌어요(10초 미사용·모델 실패·🤟). 커서·미니맵·안내 문구를 즉시 지워 주세요 */
+        default void onClosed() { }
     }
 
     static final String MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
@@ -151,6 +158,13 @@ public class HandSwipe {
     private static final int REARM_FRAMES = 3;             // 자세를 푼 것이 이만큼 연속 확인돼야 다음 발동
     // ✋ v10: 얼굴·배경 오인 차단 · 직접 만지는 동안 일시정지
     private static final int STABLE_FRAMES = 3;            // 진짜 손이 이만큼(약 0.1초) 연속 보여야 클릭·제스처를 허용
+    // ⏸ 엄지+중지 클러치 (v1.0.6): 맞대고 있는 동안 커서·쓸어넘기기를 멈춰요 (연속 쓸어넘기기의 원점 복귀)
+    private static final float CLUTCH_ON = 0.21f, CLUTCH_OFF = 0.30f;   // 붙임/떼는 문턱 (히스테리시스)
+    private static final long CLUTCH_ECHO_MS = 90;         // 붙인 채 흔들려도 풀리지 않게
+    // ✊ 클릭은 쥐기 직전(150~200ms)에 가리키던 자리에 잠가요 (손끝이 말려 아래로 밀리는 문제)
+    private static final long FIST_LOCK_AGO_MS = 170;
+    // 👆 클릭 방식: 0 = 주먹+엄지·검지(둘 다), 1 = 주먹만, 2 = 엄지·검지만 (🎯 설정에서 바꿔요)
+    private static final long DPINCH_MS = 500;             // 엄지·검지 두 번 톡톡 = 더블 클릭으로 봐요
     private static final float HANDED_MIN = 0.62f;         // 왼손/오른손을 가릴 만한 확신 (얼굴·그림자를 손으로 보지 않게)
     private static final float HANDED_MIN_DARK = 0.50f;    // 어두운 곳에서도 최소 이만큼은 돼야 손이에요
     private static final float KEY_TOP_FALLBACK = 0.72f;   // 키보드 위치를 못 재도 입력칸에 커서가 있으면 이 아래는 자판으로 봐요
@@ -226,6 +240,8 @@ public class HandSwipe {
         speed = (sp < 0.5f || sp > 2.5f) ? 1f : sp;
         fx.reset(); fy.reset();
     }
+    /** 👆 클릭 방식: 0 = 주먹+엄지·검지(둘 다), 1 = 주먹만, 2 = 엄지·검지만 */
+    public void setClickMode(int m) { clickMode = (m < 0 || m > 2) ? 0 : m; }
     private void loadTuning() {
         try {
             SharedPreferences p = ctx.getSharedPreferences("grum_overlay", Context.MODE_PRIVATE);
@@ -234,6 +250,8 @@ public class HandSwipe {
             float sp = p.getFloat("hand_speed", 1f);
             speed = (sp < 0.5f || sp > 2.5f) ? 1f : sp;
             rearCam = p.getBoolean("hand_cam_rear", false);
+            int cm = p.getInt("hand_click", 0);
+            clickMode = (cm < 0 || cm > 2) ? 0 : cm;
         } catch (Throwable ignored) { }
     }
 
@@ -280,6 +298,9 @@ public class HandSwipe {
     public synchronized void stop() {
         if (!on) return;
         on = false;
+        clutchOn = false;
+        // ✋ 커서·미니맵·안내 문구까지 같이 치우라고 알려 줘요 (10초 미사용·모델 실패로 스스로 꺼질 때 잔상이 남지 않게)
+        try { cb.onClosed(); } catch (Throwable ignored) { }
         final Handler ch = camH, wh = workH;
         if (ch != null) ch.post(() -> { closeCamera(); camThread.quitSafely(); });
         if (wh != null) wh.post(() -> {
@@ -529,6 +550,11 @@ public class HandSwipe {
     private float fistX = 0.5f, fistY = 0.5f;       // ✊ 클릭·전송은 주먹 쥐기 직전 커서 자리에 잠가요
     private boolean fistFired = false;
     private int fistModeLocked = 0;                 // 주먹을 쥔 순간의 모드(0 클릭 · 1 보내기 · 2 받아쓰기 중)를 유지해요
+    // ⏸ 엄지+중지 클러치 (v1.0.6): 맞대고 있는 동안 커서·쓸어넘기기를 멈춰요
+    private boolean clutchOn = false; private long clutchAt = 0, clutchOffAt = 0;
+    // 👆 클릭 방식 · 엄지+검지 두 번 톡톡
+    private volatile int clickMode = 0;            // 0 = 주먹+핀치, 1 = 주먹만, 2 = 핀치만
+    private long pinchTapAt = 0; private float pinchTapX = 0.5f, pinchTapY = 0.5f;
     private long offStart = 0, offLast = 0, offReady = 0;
     private boolean offFired = false, offThumb = false;
     // 🔁 중복 발동 방지(재장전): 한 번 발동한 동작은 '손을 폈다'가 확인돼야 다시 나가요.
@@ -567,10 +593,25 @@ public class HandSwipe {
     private volatile boolean bigScreen = false;
     private long lastModeAt = 0;
 
-    // 카메라 화면 가운데 68%(가장자리 여백 16%씩)만 움직여도 화면 끝까지 닿아요.
-    // 손을 조금만 움직이거나 멀리서 비춰도 화면 구석까지 여유롭게 닿고, 손이 프레임 가장자리로 가서 놓칠 일도 줄어요.
-    private static final float MAP_PAD = 0.16f;
-    private static float span(float v) { float r = (v - MAP_PAD) / (1f - 2f * MAP_PAD); return r < 0 ? 0 : (r > 1 ? 1 : r); }
+    // 카메라 화면 가운데만(가장자리 여백 16~20% 크롭) 움직여도 화면 끝까지 닿아요.
+    // v1.0.6: 아래쪽 여백을 20%로 조금 더 넓히고(손이 조금만 내려가도 맨 아래까지) 아래로 살짝 늘려요.
+    //   손을 조금만 움직이거나 멀리서 비춰도 화면 구석(특히 하단 독·네비게이션)까지 여유롭게 닿아요.
+    private static final float MAP_PAD = 0.16f;          // 좌우 여백 16%
+    private static final float MAP_PAD_Y = 0.20f;         // 위아래 여백 20% (아래 끝까지 닿게)
+    private static final float MAP_REACH_Y = 1.08f;       // 세로로 8% 더 늘여 맨 아래·맨 위까지
+    private static final float MAP_GAMMA_Y = 0.95f;       // 아래쪽으로 아주 살짝 치우치게(엄지·손끝이 아래에 머물러요)
+    private static float span(float v) { return spanPad(v, MAP_PAD); }
+    private static float spanPad(float v, float pad) { float r = (v - pad) / (1f - 2f * pad); return r < 0 ? 0 : (r > 1 ? 1 : r); }
+    /** 커서 x: 좌우 16% 크롭 */
+    private float spanX(float v) { return spanPad(v, MAP_PAD); }
+    /** 커서 y: 위아래 20% 크롭 + 아래로 8% 늘임 (화면 맨 아랫단까지 손이 닿게) */
+    private float spanY(float v) {
+        float r = spanPad(v, MAP_PAD_Y);
+        r = 0.5f + (r - 0.5f) * MAP_REACH_Y;
+        if (r < 0f) r = 0f; else if (r > 1f) r = 1f;
+        double g = Math.pow(r, MAP_GAMMA_Y);
+        return (float) (g < 0 ? 0 : (g > 1 ? 1 : g));
+    }
     private static float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
     /** 화면이 넓으면(펼친 폴드) 조금 더 크게, 좁으면(접힌 바) 조금 더 곱게 움직여요 */
     private float screenGain() { return bigScreen ? 1.10f : 1.03f; }   // 1.0보다 조금 커야 매핑한 끝까지 실제 화면 끝에 닿아요
@@ -664,6 +705,7 @@ public class HandSwipe {
             if (idxDown) endDrag(now, true);
             if (fistProg > 0) { fistProg = 0; cb.onFistProgress(0); }
             hist.clear(); resetHold(); resetFingers();
+            clutchOn = false;
             grabOn = false; grabFrames = 0; pinchConsumed = false; volMode = false; volEligible = false;
             palmState = 0; palmPending = 0; palmMix = Float.NaN; palmWant = 0; palmWantFrames = 0;
             fadeFistReady(now);   // 만지고 있는 동안 다시 장전 (클릭이 막히지 않게)
@@ -733,6 +775,32 @@ public class HandSwipe {
             if (thumbDownAt < 9) thumbDownAt++;
             if (!thumbArmed && thumbDownAt >= REARM_FRAMES) thumbArmed = true;   // thumbDownAt 은 재장전 카운터로만 써요
         } else thumbDownAt = 0;
+
+        // ⏸ 엄지+중지 클러치 (v1.0.6): 엄지와 중지를 맞대고 있는 동안은 커서·쓸어넘기기를 멈춰요.
+        //    오른쪽→왼쪽으로 쓸어넘긴 뒤 손을 되돌리면 반대로 다시 쓸리던 문제를 없애요.
+        //    떼면 커서를 그 자리에서 새로 잡아, 되돌려 둔 위치에서부터 다시 움직여요.
+        boolean clutchCand = ready && !idxDown && !maybeGrab && iExt
+                && dm < CLUTCH_ON && di > Math.max(0.40f, dm * 1.6f);
+        if (clutchCand) {
+            if (!clutchOn) { clutchOn = true; clutchAt = now; cb.onBuzz(1); }
+            clutchOffAt = 0;
+        } else if (clutchOn && dm > CLUTCH_OFF) {
+            clutchOn = false; clutchOffAt = now;
+            fx.reset(); fy.reset(); hist.clear(); curHist.clear(); resetHold(); resetFingers();
+            pinchConsumed = false; relFrames = 0; grabOn = false; grabFrames = 0;
+            cb.onBuzz(1);
+        }
+        if (clutchOn) {
+            if (idxDown) endDrag(now, true);
+            if (fistProg > 0) { fistProg = 0; cb.onFistProgress(0); }
+            hist.clear(); curHist.clear(); resetHold();
+            fadeFistReady(now);                    // 떼면 바로 다시 쓸 수 있게 미리 장전해 둬요
+            cb.onHand(handPoints(p, false));
+            cb.onCursor(cx, cy, 5, false);         // ⏸ 커서가 그 자리에 멈춰 있어요
+            setBadge("⏸ 클러치 · 손을 옮겨요", now);
+            frameGap = GAP_ACTIVE;
+            return;
+        }
         // ✊ 주먹은 쥐는 순간에 입력창 상태를 새로 확인해요(0.5초 폴링이 낡아 받아쓴 글을 클릭으로 오인하지 않게)
 
         // ⌨️ 타자 치는 자세(손목이 카메라 맨 아래에 걸치고 손끝이 위로 들리지 않음)에서만 아주 좁게 막아요
@@ -748,7 +816,7 @@ public class HandSwipe {
         // 집는 동안(끌기)은 검지 끝 대신 엄지·검지 가운데를 따라가요: 맞닿은 손끝은 서로 가려 흔들리는데, 둘의 가운데는 안정적이에요.
         // 집는 순간의 차이(pinOff)를 더해 커서가 튀지 않게 이어 붙여요
         float qx = (p.get(4).x() + p.get(8).x()) * 0.5f, qy = (p.get(4).y() + p.get(8).y()) * 0.5f;
-        float rx = span(idxDown ? qx + pinOffX : ix), ry = span(idxDown ? qy + pinOffY : iy);
+        float rx = spanX(idxDown ? qx + pinOffX : ix), ry = spanY(idxDown ? qy + pinOffY : iy);
         // 빠를 때만 20ms쯤 앞을 미리 그려요(카메라·모델 지연 보정): 손가락에 초점이 붙어 다니는 느낌
         float nx = tune(fx.f(rx, now) + lead(fx), true), ny = tune(fy.f(ry, now) + lead(fy), false);
         boolean moving = Math.hypot(rx - lastRx, ry - lastRy) > 0.004f;
@@ -823,7 +891,7 @@ public class HandSwipe {
         if (grabbing && ready) {
             float pcx = (p.get(0).x() + p.get(5).x() + p.get(9).x() + p.get(13).x() + p.get(17).x()) / 5f;
             float pcy = (p.get(0).y() + p.get(5).y() + p.get(9).y() + p.get(13).y() + p.get(17).y()) / 5f;
-            float gpx = tune(span(pcx), true), gpy = tune(span(pcy), false);
+            float gpx = tune(spanX(pcx), true), gpy = tune(spanY(pcy), false);
             // 손목 각도(손목→중지 뿌리): 문고리처럼 돌린 것도 알아봐요
             float ga = (float) Math.atan2(p.get(9).y() - p.get(0).y(), p.get(9).x() - p.get(0).x());
             if (!grabOn) { grabOn = true; grabX0 = gpx; grabY0 = gpy; grabA0 = ga; grabT0 = now; }
@@ -1017,8 +1085,14 @@ public class HandSwipe {
                 inputHasText = inputFocus && GrumAgentService.handFocusedText();
                 focusAt = now;
                 fistModeLocked = (inputFocus && inputHasText) ? 1 : OverlayService.handDictating() ? 2 : 0;
-                float[] past = pointAgo(now, 110);           // 주먹을 쥐기 직전에 가리키던 자리
-                fistX = past != null ? past[0] : cx; fistY = past != null ? past[1] : cy;
+                // ✊ 클릭 자리를 '쥐기 전(0.17초 전)'에 가리키던 곳으로 잠가요: 주먹을 쥐며 검지가 말려
+                //    아래쪽이 눌리던 문제를 없애요. 그 자리가 없으면 손바닥 중심(9번 관절)을 써요.
+                float[] past = pointAgo(now, FIST_LOCK_AGO_MS);
+                if (past == null) {
+                    past = new float[]{ tune(spanX((p.get(9).x() + p.get(0).x()) * 0.5f), true),
+                                        tune(spanY((p.get(9).y() + p.get(0).y()) * 0.5f), false) };
+                }
+                fistX = past[0]; fistY = past[1];
                 cx = fistX; cy = fistY;
                 cb.onBuzz(1);                               // 쥐는 순간 살짝 눌리는 느낌
                 cb.onCursor(cx, cy, 2, magnet);             // 눌림 링
@@ -1038,7 +1112,7 @@ public class HandSwipe {
                 setBadge("✌️ 받아쓰기…", now);
             } else {
                 boolean keyBlocked = onKeyboard(fistY);   // ⌨️ 자판 위에서는 절대 누르지 않아요(보내기·받아쓰기는 위에서 처리)
-                if (!fistFired && fistArmed && held >= FIST_CLICK_CONFIRM_MS && now >= fistReady && allowTouch && !keyBlocked) {
+                if (!fistFired && fistArmed && held >= FIST_CLICK_CONFIRM_MS && now >= fistReady && allowTouch && !keyBlocked && clickMode != 2) {
                     fistFired = true; fistArmed = false; fistReady = now + FIST_CLICK_COOLDOWN_MS; lastAct = now;
                     cb.onBuzz(2); cb.onTap(fistX, fistY);    // 손을 펴기 전에 그 자리 클릭
                     flashBadge("✊ 클릭", now, 450);
@@ -1053,7 +1127,7 @@ public class HandSwipe {
         if (fistStart != 0) {
             long held = now - fistStart;
             // 프레임이 성겨 쥐는 동안 클릭이 못 나갔으면, 손을 펴는 순간이라도 그 자리를 눌러요 (주먹 클릭이 안 되던 문제)
-            if (!fistFired && fistArmed && fistModeLocked == 0 && held >= 40 && allowTouch && now >= fistReady && !onKeyboard(fistY)) {
+            if (!fistFired && fistArmed && fistModeLocked == 0 && held >= 40 && allowTouch && now >= fistReady && !onKeyboard(fistY) && clickMode != 2) {
                 fistFired = true; fistArmed = false; fistReady = now + FIST_CLICK_COOLDOWN_MS; lastAct = now;
                 cb.onBuzz(2); cb.onTap(fistX, fistY); flashBadge("✊ 클릭", now, 450);
             }
@@ -1143,7 +1217,20 @@ public class HandSwipe {
             }
         }
         if (ms > 700 && dragMoved < 0.03f) { lastAct = now; cb.onBuzz(3); cb.onLongPress(dragX0, dragY0); flashBadge("🤏 길게 누르기", now, 500); } // 붙인 채 가만히 = 길게 누르기
-        else { cb.onBuzz(2); cb.onTap(dragX0, dragY0); flashBadge("🤏 클릭", now, 450); }                  // 톡 붙였다 떼기 = 바로 클릭
+        else if (clickMode == 1) { /* 👆 주먹 클릭만 쓰기로 했어요: 핀치로는 누르지 않아요 */ }
+        else { // 톡 붙였다 떼기 = 바로 클릭
+            cb.onBuzz(2); cb.onTap(dragX0, dragY0); flashBadge("🤏 클릭", now, 450);
+            // 👆 엄지+검지 두 번 톡톡(더블 핀치) = 더블 클릭: 0.38초 안에 같은 자리면 한 번 더 눌러요
+            boolean quick = ms < 260 && dragMoved < 0.03f;
+            if (quick) {
+                if (now - pinchTapAt < 380 && Math.hypot(dragX0 - pinchTapX, dragY0 - pinchTapY) < 0.10f) {
+                    pinchTapAt = 0;
+                    final float tx = dragX0, ty = dragY0;
+                    new Handler(Looper.getMainLooper()).postDelayed(() -> { try { cb.onTap(tx, ty); } catch (Throwable ignored) { } }, 110);
+                    flashBadge("👆 더블 클릭", now, 520);
+                } else { pinchTapAt = now; pinchTapX = dragX0; pinchTapY = dragY0; }
+            }
+        }
         cb.onCursor(cx, cy, 1, false);
     }
 
@@ -1165,9 +1252,13 @@ public class HandSwipe {
     /** 손가락 펴짐을 프레임마다 섞어(스무딩) 펴짐/접힘 문턱을 다르게 봐요: 애매한 각도에서 깜빡이지 않게 */
     private void updateFingers(List<NormalizedLandmark> p) {
         for (int i = 0; i < 4; i++) {
-            float tip = dist(p.get(FTIPS[i]), p.get(0));
-            float pip = Math.max(1e-4f, dist(p.get(FTIPS[i] - 2), p.get(0)));
-            float r = tip / pip;
+            // 2D 비율 + 3D(z) 비율을 같이 봐요: 손을 기울이거나 뒤집었을 때 원근으로 짧아 보여도
+            //   마디 비율이 살아 있어 펴짐/접힘이 덜 흔들려요 (v1.0.6)
+            float tip2 = dist(p.get(FTIPS[i]), p.get(0));
+            float pip2 = Math.max(1e-4f, dist(p.get(FTIPS[i] - 2), p.get(0)));
+            float tip3 = dist3(p.get(FTIPS[i]), p.get(0));
+            float pip3 = Math.max(1e-4f, dist3(p.get(FTIPS[i] - 2), p.get(0)));
+            float r = (tip2 / pip2) * 0.62f + (tip3 / pip3) * 0.38f;
             extMix[i] = Float.isNaN(extMix[i]) ? r : extMix[i] + (r - extMix[i]) * 0.6f;
             float up = i == 3 ? EXT_UP - 0.02f : EXT_UP;        // 새끼는 짧아서 살짝 관대하게
             extOn[i] = extMix[i] > (extOn[i] ? up - EXT_HYST : up);
@@ -1191,6 +1282,7 @@ public class HandSwipe {
     /** 손을 놓쳤거나 손인 척하는 그림자만 보일 때: 잠깐 기다렸다가 상태를 정리해요 */
     private void lostHand(long now) {
         stableFrames = 0;   // 손이 한 프레임이라도 아니면 '연속 3프레임'을 다시 세요 (얼굴·배경 1프레임 오인 차단)
+        clutchOn = false;
         hist.clear();
         palmState = 0; palmPending = 0; palmStateAt = 0;
         palmMix = Float.NaN; palmWant = 0; palmWantFrames = 0; palmTransitAt = now;
@@ -1267,6 +1359,14 @@ public class HandSwipe {
                 || dist(p.get(3), p.get(4)) / size < 0.02f) return false;
         // 손끝이 손목에서 너무 멀리(얼굴 크기만큼) 퍼져 있으면 손이 아니에요
         for (int tip : TIPS) if (dist(p.get(0), p.get(tip)) / size > 3.20f) return false;
+        // 🧭 (v1.0.6) 깊이(z)가 터무니없이 튀거나, 마디가 제멋대로 꺾여 있으면(그림자·배경) 손이 아니에요
+        for (int k = 0; k < 21; k++) { float z = p.get(k).z(); if (z < -1.4f || z > 1.4f) return false; }
+        for (int f = 0; f < 4; f++) {
+            int mcp = 5 + f * 4;
+            float l1 = dist(p.get(mcp), p.get(mcp + 1)), l2 = dist(p.get(mcp + 1), p.get(mcp + 2)), l3 = dist(p.get(mcp + 2), p.get(mcp + 3));
+            float reach = Math.max(1e-4f, dist(p.get(mcp), p.get(mcp + 3)));
+            if ((l1 + l2 + l3) / reach > 2.9f) return false;   // 곧은 손가락 ≈ 1, 크게 접힌 손가락도 2.4 안쪽
+        }
         return true;
     }
 
@@ -1306,13 +1406,16 @@ public class HandSwipe {
         return l < -0.02f ? -0.02f : (l > 0.02f ? 0.02f : l);
     }
 
-    /** 뒤 카메라면 좌우를 뒤집고, 뒤집는 동안 잠깐 바뀌는 왼손/오른손 판정은 무시해요 (직전 값을 유지) */
+    /** 뒤 카메라면 좌우를 뒤집고, 뒤집는 동안 잠깐 바뀌는 왼손/오른손 판정은 무시해요 (직전 값을 유지)
+     *  v1.0.6: 확신(score)이 낮은 프레임은 '바뀜'으로 세지 않아요 — 손을 뒤집을 때 방향이 통째로 튀지 않게. */
     private boolean stableRight(HandLandmarkerResult r) {
         boolean raw = handedRight(r);
+        float conf = handedScore(r);
         if (!front) raw = !raw;             // 뒤 카메라 영상은 거울이 아니라 좌우가 반대예요
         if (!handRightKnown) { handRightKnown = true; handRight = raw; handRightFrames = 0; return raw; }
         if (raw == handRight) { handRightFrames = 0; }
-        else if (++handRightFrames >= 8) { handRight = raw; handRightFrames = 0; }   // 8프레임(약 0.24초) 확실해야 바뀐 것으로
+        else if (conf >= 0.55f && ++handRightFrames >= 8) { handRight = raw; handRightFrames = 0; }   // 8프레임(약 0.24초) 확실해야 바뀐 것으로
+        else if (conf < 0.55f) handRightFrames = Math.max(0, handRightFrames - 1);                  // 확신 없는 프레임은 세지 않아요
         return handRight;
     }
 
@@ -1338,6 +1441,15 @@ public class HandSwipe {
         return palm ? 1 : 2;
     }
 
+    /** 왼손/오른손 확신(0~1). 낮으면 뒤집는 중·비스듬한 각도라 방향을 믿지 않아요 */
+    private static float handedScore(HandLandmarkerResult r) {
+        try {
+            List<List<Category>> h = r.handednesses();
+            if (h == null || h.isEmpty() || h.get(0).isEmpty()) return 0f;
+            Category c = h.get(0).get(0);
+            return c == null ? 0f : c.score();
+        } catch (Throwable e) { return 0f; }
+    }
     /** MediaPipe가 본 손이 오른손인가 (거울 영상 기준) */
     private static boolean handedRight(HandLandmarkerResult r) {        try {
             List<List<Category>> h = r.handednesses();

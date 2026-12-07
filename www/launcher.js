@@ -25,6 +25,9 @@
   try { WPLUG = isNative ? plug('GrumWidgets') : null; } catch (e) { console.error('[구름 홈] GrumWidgets 연결 실패', e); }
   try { UP = isNative ? plug('GrumUpdate') : null; } catch (e) { console.error('[구름 홈] GrumUpdate 연결 실패', e); }
 
+  /* ── 버전 (설정·업데이트 표시에 써요) ── */
+  const GRUM_VERSION = '1.0.6';
+
   const S = {
     apps: [], byPkg: new Map(), use: {}, pin: [], dockPin: [], q: '', cat: '',
     view: 'home', dview: 'orbit', time24: true, spin: true, ready: false, demo: false,
@@ -813,6 +816,7 @@
     dock.style.setProperty('--dock-ic', ic + 'px');
     dock.innerHTML = '';
     rows.forEach((a, i) => dock.appendChild(appButton(a, { dock: true, slot: i })));
+    pushHandTargets(180);
   }
 
   /* ── 📌 하단 독: 꾸욱(0.5초) 누르면 그 자리 앱을 바꾸거나 더해요 (최대 9개) ── */
@@ -903,8 +907,44 @@
     renderDock();
     renderAsideTop();
     const pn = $('pagen'); if (pn) pn.textContent = S.pages;
+    pushHandTargets(240);
   }
-  function renderAsideTop() {
+
+  /* 🧲 손 커서 자석: 홈 화면 아이콘·궤도 행성 자리를 네이티브(접근성 서비스)에 알려 줘요.
+     좌표를 몰라도 누를 수 있게, 0.2~0.6초에 한 번만 모아 보내요 (렉·배터리 영향 거의 없음). */
+  let htAt = 0, htTimer = 0;
+  function pushHandTargets(delay) {
+    if (!OV || !OV.handTargets) return;
+    clearTimeout(htTimer);
+    htTimer = setTimeout(() => {
+      const now = performance.now();
+      if (now - htAt < 400) return;
+      htAt = now;
+      try {
+        const pts = [];
+        const W = innerWidth || 1, H = innerHeight || 1;
+        document.querySelectorAll('#home .app, #dock .app').forEach(el => {
+          if (!el.offsetParent) return;                    // 숨은 페이지(display:none)는 빼요
+          const r = el.getBoundingClientRect();
+          if (r.width < 10 || r.height < 10) return;
+          if (r.bottom < 0 || r.top > H || r.right < 0 || r.left > W) return;
+          pts.push([(r.left + r.width / 2) / W, (r.top + r.height / 2) / H]);
+        });
+        // 궤도(캔버스) 위 행성은 캔버스 좌표를 화면 좌표로 바꿔 넣어요
+        const c = cv();
+        if (c && !O.hidden && O.list && O.list.length) {
+          const cr = c.getBoundingClientRect();
+          for (const it of O.list) {
+            const x = cr.left + it.x, y = cr.top + it.y;
+            if (x < 0 || x > W || y < 0 || y > H) continue;
+            pts.push([x / W, y / H]);
+          }
+        }
+        const r = OV.handTargets({ pts: pts.slice(0, 80) });
+        if (r && r.catch) r.catch(() => { });   // 예전 판(메서드 없음)이면 조용히 넘어가요
+      } catch (e) { }
+    }, delay == null ? 120 : delay);
+  }  function renderAsideTop() {
     const ol = $('asidetop'); if (!ol) return;
     const rows = (topApps(5, true).length ? topApps(5, true) : homePicks().slice(0, 5));
     ol.innerHTML = '';
@@ -1131,11 +1171,15 @@
     if (i === 0) clearSearchState();
     pager.classList.toggle('snap', !instant);
     pager.style.transform = 'translate3d(' + (-i * 100) + '%,0,0)';
+    // 🛝 지금 페이지는 앞으로, 나머지는 살짝 뒤로(원근) — 넘기는 느낌이 부드럽고 고급스러워요
+    const kids = pager.children;
+    for (let k = 0; k < kids.length; k++) kids[k].classList.toggle('cur', k === i);
     renderDots();
     O.hidden = i !== 0;
     if (!O.hidden) buildOrbit();
     applyHomeStyle();
     setTimeout(syncSysWidgets, 330);
+    pushHandTargets(200);
   }
   function flip(dir) {
     const n = Math.max(1, P.n);
@@ -1152,6 +1196,8 @@
       pager.style.transform = 'translate3d(' + (-next * 100) + '%,0,0)';
       P.i = next;
       if (next > 0) S.page = next;
+      const kids = pager.children;
+      for (let k = 0; k < kids.length; k++) kids[k].classList.toggle('cur', k === next);
       renderDots();
       if (next === 0) buildOrbit();
       applyHomeStyle();
@@ -2181,7 +2227,7 @@
       // 세로로 시작했어도 가로로 충분히 끌었으면 넘겨요 (손 시뮬레이션 끌기)
       if (!didPlay && far && Math.abs(dx) > Math.abs(dy)) { flip(dx < 0 ? 1 : -1); return; }
       if (axis === 'lock' || axis === '') return;
-      if (dy < -70 && Math.abs(dy) > Math.abs(dx) * 1.1 && dt < 1500) showView('drawer', { focus: true });
+      if (dy < -70 && Math.abs(dy) > Math.abs(dx) * 1.1 && dt < 1500) { showView('drawer'); return; }   // 서랍은 목록만 (검색은 칸을 눌렀을 때만)
       else if (dy > 80 && Math.abs(dy) > Math.abs(dx) && dt < 1500) expandNotifications();
     }, { passive: true });
   }
@@ -3325,6 +3371,9 @@
     // 3) “○○ 검색해 줘”
     m = s.match(/^(.+?)\s*(?:검색해\s*줘|검색해|검색|찾아\s*줘|찾아)$/);
     if (m) { const term = m[1].replace(/(을|를)$/, '').trim(); if (term) { doSearch(term, 'web', '웹에서'); return; } }
+    // 3-1) “검색 ○○” — 앞에 '검색'만 붙여도 바로 구글에서 찾아요
+    m = s.match(/^검색\s*[:\-]?\s*(.+)$/);
+    if (m) { const term = m[1].replace(/(을|를)$/, '').trim(); if (term) { doSearch(term, 'web', ''); return; } }
     // 4) “○○ 켜 줘 / 열어 줘” — 말로 대답하지 않고 조용히 바로 열어요 (TTS 소리가 앱을 가리지 않게)
     m = s.match(/^(.+?)\s*(?:켜\s*줘|켜|열어\s*줘|열어|실행해\s*줘|실행해|실행|띄워\s*줘|띄워|틀어\s*줘|틀어|오픈해\s*줘|오픈|시작해\s*줘|시작)$/);
     if (m) {
@@ -3334,11 +3383,11 @@
       // ⚠ 앱 실행을 부탁했는데 그 앱이 없으면, 구름 대화창을 열지 않고 이름만 알려 줘요
       return appNotFound(name);
     }
-    // 5) 앱 이름만 말해도 (예: “유튜브”)
+    // 5) 앱 이름만 말해도 (예: “유튜브”) — 시스템에서 그 앱을 바로 열어요
     const a = resolveApp(s);
     if (a) { silentLaunch(a); return; }
-    // 6) 나머지는 구름에게
-    return askGrum(s);
+    // 6) 그 밖의 말은 구글에서 바로 찾아요 (구름 앱으로 넘기지 않아요 — 상단 검색은 검색·앱 실행만 해요)
+    return doSearch(s, 'web', '');
   }
   /* ✋ 태양계 가운데 구름펫 얼굴 = 손 시뮬레이션 켜기/끄기 (말 걸기는 위 검색칸 🎙로) */
   async function handToggle() {
@@ -3368,7 +3417,8 @@
     try { if (window.Native && Native.haptic) Native.haptic(1); } catch (e) { }
   }
   function doSearch(term, where, who) {
-    say((who || '') + ' “' + term + '” 찾아볼게.');
+    // 🔎 말로 읽지 않고 바로 열어요: 구글(또는 고른 사이트)이 브라우저·그 앱으로 바로 켜져요
+    toast('🔎 ' + (who ? who + ' ' : '') + '“' + term + '” 검색');
     if (L && L.search) { L.search({ q: term, where }).catch(() => toast('검색 화면을 열지 못했어요')); return; }
     const u = where === 'youtube' ? 'https://www.youtube.com/results?search_query=' + encodeURIComponent(term)
       : where === 'naver' ? 'https://m.search.naver.com/search.naver?query=' + encodeURIComponent(term)
@@ -3764,14 +3814,18 @@
     return cv;
   }
 
-  /* ☄️ 운석은 아주 느긋하게 — 튕기거나 부딪혀도 이 속도를 넘지 않아요 */
-  const ROCK_VMAX = 3.2, ROCK_VMIN = 0.3;
+  /* ☄️ 운석 속도: 기본은 조금 빠릿하게, 어떤 충돌로 튀어도 이 속도를 넘지 않아요 (⚙️ 슬라이더로 조절) */
+  const ROCK_VMAX = 55, ROCK_VMIN = 2.4;
   const FX = {
     cv: null, g: null, w: 0, h: 0, dpr: 1, running: false, on: true, inited: false,
     sprites: [], rocks: [], streaks: [], sparks: [], flashes: [],
     planets: [], planetSprites: [], nextPlanet: 0, exploded: 0,
     poolS: [], poolP: [], px: 0, py: 0, pt: 0, lastDraw: 0, lastStreak: 0, nextRock: 0,
     hits: 0, booms: 0, cost: 0,
+    shakeAmt: 0,               // 🕳🕳 초신성 등으로 화면이 흔들리는 세기 (0이면 그대로)
+    spd: 1.25,                 // ⚙️ 운석 기본 속도 배율 (설정 슬라이더)
+    planetAlpha: 0.55,         // ⚙️ 행성 투명도 (앱을 가리지 않게 은은하게)
+    haloSprite: null,
 
     init() {
       if (this.inited) return;
@@ -3816,11 +3870,22 @@
       if (!this.on) { this.rocks.length = 0; this.streaks.length = 0; this.sparks.length = 0; this.flashes.length = 0; this.planets.length = 0; this.stop(); }
       else { this.clear(); this.seed(); this.start(); }
     },
-    /* 차분한 우주: 운석은 1~2개만, 아주 느리게 떠다녀요 */
+    /* 차분한 우주 · 소수 정예: 폰 1개, 큰 화면 2개. 크고 또렷하게 떠다녀요 */
     target() { return this.w * this.h > 620000 ? 2 : 1; },
+    /* ⚙️ 운석 속도 슬라이더: 지금 떠 있는 운석에도 바로 반영해요 */
+    setSpeed(v) {
+      const k = Math.max(0.5, Math.min(2.2, Number(v) || 1));
+      const ratio = k / (this.spd || 1);
+      this.spd = k;
+      for (const rk of this.rocks) { rk.vx *= ratio; rk.vy *= ratio; }
+    },
+    /* ⚙️ 행성 투명도: 0.2(아주 은은) ~ 1(진하게) */
+    setPlanetAlpha(v) { this.planetAlpha = Math.max(0.15, Math.min(1, Number(v) || 0.55)); },
+    /* 💥 화면 흔들림 (초신성) */
+    shake(a) { this.shakeAmt = Math.min(1.4, Math.max(this.shakeAmt || 0, a || 0.8)); },
     addRock(inside) {
       const big = this.w >= 600 ? 1.16 : 1;
-      const r = fxRand(8, 14.5) * big, m = r + 14;
+      const r = fxRand(11, 17.5) * big, m = r + 14;
       let x, y;
       if (inside) { x = fxRand(m, Math.max(m + 1, this.w - m)); y = fxRand(m + 6, Math.max(m + 7, this.h - m)); }
       else {
@@ -3832,7 +3897,7 @@
       }
       const tx = this.w / 2 + fxRand(-this.w * .24, this.w * .24);
       const ty = this.h / 2 + fxRand(-this.h * .22, this.h * .22);
-      const d = Math.hypot(tx - x, ty - y) || 1, sp = fxRand(0.35, 0.85);
+      const d = Math.hypot(tx - x, ty - y) || 1, sp = fxRand(5.5, 10.5) * (this.spd || 1);
       this.rocks.push({
         x, y, vx: (tx - x) / d * sp, vy: (ty - y) / d * sp, r,
         rot: fxRand(0, 6.28), vr: fxRand(-.06, .06), sp: Math.floor(Math.random() * this.sprites.length),
@@ -3856,7 +3921,7 @@
       this.planets.push({
         x, y, vx: (tx - x) / d * sp, vy: (ty - y) / d * sp, r,
         rot: fxRand(0, 6.283), vr: fxRand(-.10, .10), sp: Math.floor(Math.random() * 3),
-        hp: 3, maxHp: 3, fade: 0, hitT: 0, shake: 0, hot: 0, dead: false, cracks: []
+        hp: 6, maxHp: 6, fade: 0, hitT: 0, shake: 0, hot: 0, dead: false, cracks: []
       });
       this.nextPlanet = performance.now() + 60000;
     },
@@ -3980,7 +4045,7 @@
         if (sp < 70) {   // 그냥 톡 친 경우: 누른 곳에서 바깥으로
           const ex = rk.x - x1, ey = rk.y - y1, ed = Math.hypot(ex, ey) || 1; ux = ex / ed; uy = ey / ed;
         }
-        const kick = Math.min(560, 150 + sp * 0.8);
+        const kick = Math.min(760, 180 + sp * 0.9);
         rk.vx += ux * kick; rk.vy += uy * kick;
         rk.vr += fxRand(-6, 6);
         rk.hitT = now; rk.fade = Math.max(rk.fade, 1);
@@ -4103,7 +4168,7 @@
           const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || .01, min = a.r + b.r;
           if (d >= min) continue;
           const rel = Math.hypot(a.vx - b.vx, a.vy - b.vy);
-          if (rel > 95) {
+          if (rel > 24) {
             a.dead = b.dead = true;
             this.boom((a.x + b.x) / 2, (a.y + b.y) / 2, Math.max(a.r, b.r));
             break;
@@ -4125,6 +4190,8 @@
         if (s.life > 0) this.streaks[w++] = s; else this.freeS(s);
       }
       this.streaks.length = w;
+      // 💥 화면 흔들림은 빠르게 잦아들어요
+      if (this.shakeAmt > 0) this.shakeAmt = Math.max(0, this.shakeAmt - dt * 2.2);
       // 불꽃 · 먼지
       w = 0;
       for (let i = 0; i < this.sparks.length; i++) {
@@ -4149,7 +4216,14 @@
 
     draw(now) {
       const g = this.g; if (!g) return;
+      g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       g.clearRect(0, 0, this.w, this.h);
+      // 💥 화면 흔들림 (초신성): 그리는 동안만 캔버스 전체를 살짝 밀어요 (비용 거의 없음)
+      const sh = this.shakeAmt || 0;
+      if (sh > 0.01) {
+        g.save();
+        g.translate((Math.random() * 2 - 1) * 15 * sh, (Math.random() * 2 - 1) * 12 * sh);
+      }
       // 0.5) 🪐 떠다니는 행성 (운석보다 아래에 그려 큼직하게 떠 보이게)
       for (const pl of this.planets) {
         if (pl.dead) continue;
@@ -4157,12 +4231,18 @@
         const sx = pl.x + (pl.shake > 0 ? fxRand(-1, 1) * pl.shake * 2.6 : 0);
         const sy = pl.y + (pl.shake > 0 ? fxRand(-1, 1) * pl.shake * 2.6 : 0);
         g.save();
-        g.globalAlpha = Math.max(0, Math.min(1, pl.fade));
-        // 행성 빛무리
-        const halo = g.createRadialGradient(sx, sy, pl.r * .7, sx, sy, pl.r * 2.5);
-        halo.addColorStop(0, 'rgba(190,235,255,.16)');
-        halo.addColorStop(1, 'rgba(120,180,255,0)');
-        g.fillStyle = halo; g.beginPath(); g.arc(sx, sy, pl.r * 2.5, 0, 6.283); g.fill();
+        g.globalAlpha = Math.max(0, Math.min(1, pl.fade * (this.planetAlpha == null ? .55 : this.planetAlpha)));
+        // 행성 빛무리 (한 번 구워 둔 그림을 늘여 써요: 매 프레임 그라데이션 생성 없음 — 렉 줄이기)
+        if (!this.haloSprite) {
+          const N = 192, hc = document.createElement('canvas'); hc.width = hc.height = N;
+          const hq = hc.getContext('2d');
+          const hg = hq.createRadialGradient(N / 2, N / 2, N * .14, N / 2, N / 2, N / 2);
+          hg.addColorStop(0, 'rgba(190,235,255,.20)'); hg.addColorStop(1, 'rgba(120,180,255,0)');
+          hq.fillStyle = hg; hq.fillRect(0, 0, N, N);
+          this.haloSprite = hc;
+        }
+        const hd = pl.r * 5;
+        g.drawImage(this.haloSprite, sx - hd / 2, sy - hd / 2, hd, hd);
         if (sp) {
           g.translate(sx, sy); g.rotate(pl.rot * .3);
           const d = pl.r * 2.22;
@@ -4171,7 +4251,7 @@
         g.restore();
         // 금 간 자리 (많이 맞을수록 깊고 밝게)
         if (pl.cracks.length) {
-          g.save(); g.globalAlpha = Math.max(0, Math.min(1, pl.fade));
+          g.save(); g.globalAlpha = Math.max(0, Math.min(1, pl.fade * (this.planetAlpha == null ? .55 : this.planetAlpha) + .18));
           for (const line of pl.cracks) {
             g.beginPath(); g.moveTo(sx + line[0].x * pl.r, sy + line[0].y * pl.r);
             for (let i = 1; i < line.length; i++) g.lineTo(sx + line[i].x * pl.r, sy + line[i].y * pl.r);
@@ -4270,6 +4350,7 @@
         g.beginPath(); g.arc(p.x, p.y, p.size * (0.5 + 0.5 * k), 0, 6.283); g.fill();
       }
       g.globalAlpha = 1;
+      if (sh > 0.01) g.restore();
     }
   };
 
@@ -4484,6 +4565,7 @@
         x = r.left + O.cx; y = r.top + O.cy;
       }
       PET.pop = { t0: performance.now(), dir: Math.random() < .5 ? 1 : -1 };
+      this.gwave(x, y);      // 🌊 가운데 구름펫을 톡 두드리면 중력파 링이 퍼져요
       const n = 26;
       for (let i = 0; i < n; i++) {
         const a = (i / n) * 6.2832 + fxRand(-.12, .12);
@@ -4631,10 +4713,12 @@
           if (rk.dead) continue;
           const dx = h.x - rk.x, dy = h.y - rk.y, d = Math.hypot(dx, dy) || 1;
           if (d > h.r * 9) continue;
-          const pull = 9000 / Math.max(900, d * d) * (1 + 60 / d);
+          const pull = 14000 / Math.max(900, d * d) * (1 + 90 / d);
           const nx = dx / d, ny = dy / d;
-          rk.vx += (nx * pull - ny * pull * .55) * dt;
-          rk.vy += (ny * pull + nx * pull * .55) * dt;
+          // 🌀 소용돌이: 안쪽으로 당기는 힘 + 회전(접선) 방향을 크게 줘 나선으로 감겨 들어가요
+          const spin = pull * (1.15 + 0.45 * (1 - Math.min(1, d / Math.max(1, h.r * 9))));
+          rk.vx += (nx * pull - ny * spin) * dt;
+          rk.vy += (ny * pull + nx * spin) * dt;
           rk.hot = Math.max(rk.hot || 0, .35);
           if (d < h.r * .95) {
             rk.dead = true; h.absorbed++; this.eaten++;
@@ -4678,7 +4762,17 @@
         }
         if (h.life <= 0) this.collapse(h);
       }
-      if (this.holes.some(h => h.life <= 0)) this.holes = this.holes.filter(h => h.life > 0);
+      // 🕳🕳 블랙홀 두 개가 만나면 → 💥 초신성 (화면이 흔들리고 사방으로 터져요)
+      if (this.holes.length > 1) {
+        for (let i = 0; i < this.holes.length; i++) {
+          for (let j = i + 1; j < this.holes.length; j++) {
+            const a = this.holes[i], b = this.holes[j];
+            if (!a || !b || a.dead || b.dead) continue;
+            if (Math.hypot(a.x - b.x, a.y - b.y) < (a.r + b.r) * 0.95) { this.supernova(a, b); break; }
+          }
+        }
+      }
+      if (this.holes.some(h => h.dead || h.life <= 0)) this.holes = this.holes.filter(h => !h.dead && h.life > 0);
       this.dust = this.dust.filter(p => p.d > 0 && p.life > 0);
 
       // ✨ 별자리 선은 2.5초 동안 천천히 사라져요
@@ -4690,6 +4784,13 @@
       // 충격파
       for (const w of this.waves) w.t += dt;
       this.waves = this.waves.filter(w => w.t < w.life);
+      // 🌊 중력파 링은 조용히 퍼지다 사라져요
+      if (this.gw && this.gw.length) {
+        for (const r of this.gw) r.t += dt;
+        const keep = [];
+        for (const r of this.gw) { if (r.t < r.life) keep.push(r); else if (this.gwPool.length < 12) this.gwPool.push(r); }
+        this.gw = keep;
+      }
 
       // 🕳 웜홀 · 🛸 우주선
       if (this.worms && this.worms.length) {
@@ -4777,6 +4878,62 @@
       try { if (window.Native && Native.haptic) Native.haptic(1); } catch (err) { }
     },
 
+    /* 🕳🕳💥 초신성: 블랙홀 두 개가 만나면 하나로 터져요 (화면 흔들림 + 크게 퍼지는 빛) */
+    supernova(a, b) {
+      if (!a || !b || a.dead || b.dead) return;
+      const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+      const R = Math.max(a.r, b.r);
+      a.dead = b.dead = true;
+      this.supernovae = (this.supernovae || 0) + 1;
+      this.holes = this.holes.filter(h => h !== a && h !== b);
+      FX.shake(1.25);
+      FX.boom(x, y, R * 2.6);
+      this.waves.push({ x, y, t: 0, life: 1.15, power: 1.55, color: 'white' });
+      this.waves.push({ x, y, t: 0, life: 1.45, power: 2.0, color: 'cyan' });
+      this.waves.push({ x, y, t: 0, life: .85, power: 1.1, color: 'amber' });
+      for (let i = 0; i < 46; i++) {
+        const ang = Math.random() * 6.2832, sp = fxRand(140, 620);
+        FX.spark(x, y, Math.cos(ang), Math.sin(ang), i < 16 ? 'fire' : 'dust', sp);
+      }
+      // 주변 운석은 강하게 밖으로 날려 보내요 (속도 상한은 그대로)
+      for (const rk of FX.rocks) {
+        const dx = rk.x - x, dy = rk.y - y, d = Math.hypot(dx, dy) || 1;
+        const k = Math.max(0, 1 - d / (R * 11));
+        if (k <= 0) continue;
+        rk.vx += dx / d * 900 * k; rk.vy += dy / d * 900 * k;
+        rk.hot = 1;
+      }
+      // 빨려들던 먼지도 사방으로 흔들어 보내요
+      for (const p of this.dust) { if (p.h === a || p.h === b) p.d = -1; }
+      try { if (window.Native && Native.haptic) Native.haptic(3); } catch (err) { }
+    },
+
+    /* 🌊 중력파 링: 구름펫을 톡 두드리면 시공간 파동이 둥글게 퍼져요 (가벼운 풀링) */
+    gwave(x, y) {
+      if (!this.gw) this.gw = [];
+      if (!this.gwPool) this.gwPool = [];
+      if (x == null) {
+        const c = cv();
+        x = FX.w / 2; y = FX.h / 2;
+        if (c && O.cx != null) { const r = c.getBoundingClientRect(); x = r.left + O.cx; y = r.top + O.cy; }
+      }
+      for (let i = 0; i < 2; i++) {
+        const r = this.gwPool.pop() || {};
+        r.x = x; r.y = y; r.t = -i * 0.14; r.life = 1.15 + i * 0.3; r.pow = 1 - i * 0.32;
+        this.gw.push(r);
+      }
+      if (this.gw.length > 6) {
+        const drop = this.gw.splice(0, this.gw.length - 6);
+        for (const d of drop) if (this.gwPool.length < 12) this.gwPool.push(d);
+      }
+      // 주변 미세 입자가 링을 따라 살짝 일렁여요 (아주 적은 수만)
+      for (let i = 0; i < 10; i++) {
+        const a = Math.random() * 6.2832, d = 12 + Math.random() * 26;
+        FX.spark(x + Math.cos(a) * d, y + Math.sin(a) * d, Math.cos(a) * .5, Math.sin(a) * .5, 'dust', fxRand(18, 44));
+      }
+      try { if (window.Native && Native.haptic) Native.haptic(1); } catch (err) { }
+    },
+
     /* ── 그리기 ── */
     draw(g) {
       // 1) 원을 그리는 중이면 손끝 궤적을 옅게 (무엇을 하려는지 보이게)
@@ -4847,6 +5004,25 @@
           gr.addColorStop(.4, 'rgba(150,244,240,' + (1 - k / .3) * .45 + ')');
           gr.addColorStop(1, 'rgba(120,200,255,0)');
           g.fillStyle = gr; g.beginPath(); g.arc(w.x, w.y, rr * 2.4, 0, 6.283); g.fill();
+        }
+        g.restore();
+      }
+
+      // 5) 🌊 중력파 링 (구름펫을 톡 두드리면 시공간 파동이 둥글게 퍼져요 — 얇은 청록 링 두 줄)
+      if (this.gw && this.gw.length) {
+        g.save(); g.globalCompositeOperation = 'lighter';
+        for (const r of this.gw) {
+          if (r.t < 0) continue;
+          const k = r.t / r.life, e = 1 - Math.pow(1 - k, 2.4);
+          const rad = 12 + e * Math.min(FX.w, FX.h) * 0.60 * r.pow;
+          const al = (1 - k) * (1 - k) * .62 * r.pow;
+          if (al < .01) continue;
+          g.strokeStyle = 'rgba(120,242,235,' + al + ')';
+          g.lineWidth = Math.max(.7, 2.1 * (1 - k) * r.pow);
+          g.beginPath(); g.arc(r.x, r.y, rad, 0, 6.283); g.stroke();
+          g.strokeStyle = 'rgba(200,255,250,' + (al * .38) + ')';
+          g.lineWidth = Math.max(.6, 6.5 * (1 - k) * r.pow);
+          g.beginPath(); g.arc(r.x, r.y, rad * .982, 0, 6.283); g.stroke();
         }
         g.restore();
       }
@@ -5293,6 +5469,8 @@
       }
     }
     const upDesc = $('updesc'), upBtn = $('upcheck');
+    // 설정 머리에 지금 판을 보여 줘요 (앱 밖에서도 바로 알 수 있게)
+    try { const hh = document.querySelector('#sheet .card h3'); if (hh && !hh.dataset.ver) { hh.dataset.ver = '1'; hh.insertAdjacentHTML('beforeend', ' <small style="opacity:.55;font-size:11px">v' + GRUM_VERSION + '</small>'); } } catch (e) { }
     let upApk = '', upVer = '';
     async function checkUpdate(manual) {
       let cur = null;
@@ -5302,7 +5480,10 @@
         const r = await fetch('https://raw.githubusercontent.com/aa7230-max/Grum-home/main/version.json?t=' + Date.now(), { cache: 'no-store' });
         const j = await r.json();
         if (cur && Number(j.versionCode) > Number(cur.versionCode)) {
-          upApk = j.apk || 'https://github.com/aa7230-max/Grum-home/releases/latest/download/grum-home.apk';
+          // 🔒 새 판 파일은 오직 구름 홈 저장소(Grum-home)의 것만 써요 — 구름 앱(clover) 주소가 섞이면 무시해요
+          const HOME_APK = 'https://github.com/aa7230-max/Grum-home/releases/latest/download/grum-home.apk';
+          const apk = String(j.apk || '');
+          upApk = /^https:\/\/github\.com\/aa7230-max\/Grum-home\//.test(apk) ? apk : HOME_APK;
           upVer = String(j.versionName || '');
           if (upBtn) { upBtn.textContent = '새 판 설치'; upBtn.classList.add('ok'); }
           if (upDesc) upDesc.textContent = '🆕 새 판 ' + upVer + ' (빌드 ' + j.versionCode + ')이 있어요';
@@ -5361,13 +5542,45 @@
     };
     S.opt = store.get(K.opt, { time24: true, spin: true, fx: true });
     S.time24 = S.opt.time24 !== false; S.spin = S.opt.spin !== false; S.fxOn = S.opt.fx !== false;
-    const sync = () => store.set(K.opt, { time24: S.time24, spin: S.spin, fx: S.fxOn });
+    S.meteorSpd = Math.max(0.6, Math.min(2.2, Number(S.opt.meteor) || 1.25));
+    S.planetAlpha = Math.max(0.2, Math.min(1, Number(S.opt.planetAlpha) || 0.55));
+    S.clickMode = [0, 1, 2].includes(S.opt.click) ? S.opt.click : 0;
+    FX.setSpeed(S.meteorSpd); FX.setPlanetAlpha(S.planetAlpha);
+    const sync = () => store.set(K.opt, { time24: S.time24, spin: S.spin, fx: S.fxOn, meteor: S.meteorSpd, planetAlpha: S.planetAlpha, click: S.clickMode });
     $('sw24').classList.toggle('on', S.time24); $('sw24').setAttribute('aria-checked', String(S.time24));
     $('swspin').classList.toggle('on', S.spin); $('swspin').setAttribute('aria-checked', String(S.spin));
     $('swfx').classList.toggle('on', S.fxOn); $('swfx').setAttribute('aria-checked', String(S.fxOn));
     sw($('sw24'), 'time24', on => { S.time24 = on; sync(); tickClock(); });
     sw($('swspin'), 'spin', on => { S.spin = on; sync(); });
     sw($('swfx'), 'fx', on => { S.fxOn = on; sync(); FX.setEnabled(on); });
+    // ☄️ 운석 속도 슬라이더 (지금 떠 있는 운석에도 즉시 반영해요)
+    const ms = $('meteorsld');
+    if (ms) {
+      ms.value = String(Math.round(S.meteorSpd * 100));
+      ms.oninput = () => {
+        S.meteorSpd = Math.max(0.6, Math.min(2.2, (+ms.value || 125) / 100));
+        FX.setSpeed(S.meteorSpd); sync();
+      };
+    }
+    // 🪐 행성 투명도 슬라이더 (앱을 가리지 않게 은은하게)
+    const ps = $('planetsld');
+    if (ps) {
+      ps.value = String(Math.round(S.planetAlpha * 100));
+      ps.oninput = () => {
+        S.planetAlpha = Math.max(0.2, Math.min(1, (+ps.value || 55) / 100));
+        FX.setPlanetAlpha(S.planetAlpha); sync();
+      };
+    }
+    // 👆 클릭 방식 (✊ 주먹 / 👆 엄지·검지 / 둘 다)
+    const paintClick = () => document.querySelectorAll('#clickseg button').forEach(x => x.classList.toggle('on', +x.dataset.c === S.clickMode));
+    paintClick();
+    document.querySelectorAll('#clickseg button').forEach(b => b.onclick = async () => {
+      const c = +(b.dataset.c || 0);
+      S.clickMode = c; paintClick(); sync();
+      if (OV && OV.handTune) { try { const r = OV.handTune({ quick: c }); if (r && r.catch) r.catch(() => { }); } catch (e) { } }
+      toast(c === 1 ? '✊ 주먹으로 누르기' : c === 2 ? '👆 엄지·검지로 누르기' : '✊ 주먹 · 👆 엄지·검지 둘 다로 누르기');
+    });
+    if (OV && OV.handTune && S.opt.click !== S.clickMode) { try { const r = OV.handTune({ quick: S.clickMode }); if (r && r.catch) r.catch(() => { }); } catch (e) { } }
   }
 
   /* ── 앱 길게 누르기 메뉴 (홈 배치 · 정보 · 궤도) ── */
@@ -5563,7 +5776,7 @@
   // 시험·미리보기에서 쓰도록
   window.GrumHome = { S, O, FX, PHY, P, DR, handle, launch, showView, openRing, closeRing, voice, refreshApps, PET, openPick, closePick, toggleOrb, orbPicks, defaultOrb, drawPet, orbitLayout, SOLAR, ringTint, BELT, nebula, ringRadii, petSize, iconHTML, paintURL, hourWarn, satApps, satCount, toggleSat, ensureSats, openSat, closeSat, openOrbPop, closeOrbPop, autoGroup, folderName, setFolderName, expandNotifications, refreshNotifs,
     // 🪐 순환 멀티 페이지 · 자유 배치 · 폴더 · 위젯
-    setPage, flip, grumBack, renderHome, renderPages, addWidget, placeWidgetAt, removeEntry, dropTo, startDrag, drUp, openFolder, closeFolder, addWidgets: addWidget, cellMenu, applyHomeStyle, ensureLayout, normalizeLayout, pageList, firstFreeIn, cover, loadCal,
+    setPage, flip, grumBack, backHome, renderHome, renderPages, addWidget, placeWidgetAt, removeEntry, dropTo, startDrag, drUp, openFolder, closeFolder, addWidgets: addWidget, cellMenu, applyHomeStyle, ensureLayout, normalizeLayout, pageList, firstFreeIn, cover, loadCal,
     // 🛰️ 위성 탭 · 📌 하단 독 바꾸기
     moonSpots, orbitHit, satApps, dockPicks, renderDock, openDockPick, closeDockPick, pinDock, renderDockPick, addDock, removeDock, syncSysWidgets, addSystemWidget, cellMenu };
 })();

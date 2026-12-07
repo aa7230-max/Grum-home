@@ -69,7 +69,10 @@ public class OverlayService extends Service {
     static void applyHandTuning() {
         OverlayService s = inst;
         if (s == null || s.sp == null) return;
-        if (s.hand != null) s.hand.setTuning(s.sp.getBoolean("hand_flip_x", false), s.sp.getBoolean("hand_flip_y", false), s.sp.getFloat("hand_speed", 1f));
+        if (s.hand != null) {
+            s.hand.setTuning(s.sp.getBoolean("hand_flip_x", false), s.sp.getBoolean("hand_flip_y", false), s.sp.getFloat("hand_speed", 1f));
+            s.hand.setClickMode(s.sp.getInt("hand_click", 0));
+        }
         if (s.mapPts != null) s.handMap(s.mapPts);
     }
     /** HandSwipe 가 볼 때: 지금 받아쓰는 중인가 (✊ 주먹을 클릭 대신 '기다리기'로 넘겨요) */
@@ -167,7 +170,21 @@ public class OverlayService extends Service {
                     h.postDelayed(badgeClear, 3200);
                 });
                 if (msg != null && msg.startsWith("손 모델을 못")) h.postDelayed(() -> handSet(false), 900);
+                // ⏱ 10초 미사용·카메라 오류로 스스로 꺼졌어요: 안내를 잠깐만 보여 주고 커서·미니맵·문구를 모두 치워요
+                if (msg != null && (msg.contains("자동으로 껐어요") || msg.contains("자동으로 손으로 조작을 껐"))) {
+                    h.postDelayed(this::allOff, 1400);
+                }
             }
+            /** 스스로 꺼진 뒤의 청소: 오버레이를 모두 지우고 서비스를 정리해요 */
+            private void allOff() {
+                try {
+                    handHideAll();
+                    h.removeCallbacks(badgeClear);
+                    handBadge("");
+                    h.postDelayed(() -> { try { stopForegroundCompat(); stopSelf(); } catch (Exception ignored) { } }, 60);
+                } catch (Exception ignored) { }
+            }
+            @Override public void onClosed() { h.post(this::allOff); }
             @Override public void onCursor(float x, float y, int st) { h.post(() -> handCursor(x, y, st, false)); }
             @Override public void onCursor(float x, float y, int st, boolean magnet) { h.post(() -> handCursor(x, y, st, magnet)); }
             @Override public void onTap(float x, float y) { h.post(() -> handTouch("tap", x, y, x, y, 0)); }
@@ -235,7 +252,7 @@ public class OverlayService extends Service {
         } catch (Exception ignored) { }
     }
 
-    private final Runnable badgeClear = () -> { if (hand != null && hand.isOn()) handBadge(""); };
+    private final Runnable badgeClear = () -> handBadge("");
 
     /* ───────── 🏷 제스처 배지 ───────── */
     private TextView handBadgeView;
@@ -243,7 +260,14 @@ public class OverlayService extends Service {
         try {
             if (text == null) text = "";
             if (text.isEmpty()) {
-                if (handBadgeView != null && handBadgeView.getParent() != null) wm.removeViewImmediate(handBadgeView);
+                final TextView v = handBadgeView;
+                handBadgeView = null;
+                if (v != null && v.getParent() != null) {
+                    // 잔상이 남지 않게 아주 짧게 사라지고 바로 떼어내요 (보이지 않는 뷰를 남겨 두지 않아요)
+                    v.animate().alpha(0f).setDuration(160).withEndAction(() -> {
+                        try { if (v.getParent() != null) wm.removeViewImmediate(v); } catch (Exception ignored) { }
+                    }).start();
+                }
                 return;
             }
             if (handBadgeView == null) {
@@ -433,6 +457,7 @@ public class OverlayService extends Service {
             if (curAttached && curView != null) wm.removeViewImmediate(curView);
         } catch (Exception ignored) { } finally { curAttached = false; curState = 0; }
         try { if (mapView != null && mapAttached) wm.removeViewImmediate(mapView); } catch (Exception ignored) { } finally { mapAttached = false; }
+        h.removeCallbacks(badgeClear);
         handBadge("");
         handFistProgress(0);
         stopDictate();

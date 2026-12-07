@@ -24,7 +24,7 @@ def run():
     results = []
     os.makedirs(OUT, exist_ok=True)
     with sync_playwright() as p:
-        browser = p.chromium.launch(args=["--no-sandbox"])
+        browser = p.chromium.launch(args=["--no-sandbox"], **({"executable_path": os.environ["GRUM_CHROME"]} if os.environ.get("GRUM_CHROME") else {}))
         for name, w, h in CASES:
             ctx = browser.new_context(viewport={"width": w, "height": h},
                                       device_scale_factor=2 if w < 500 else 1.5,

@@ -35,6 +35,8 @@
 
 ## 빌드
 
+로컬 빌드에는 **JDK 21** 이 필요해요(Capacitor 8). `JAVA_HOME` 을 JDK 21 로 두고 아래를 실행하세요.
+
 ```bash
 npm ci                                    # @capacitor/android 만 씁니다
 mkdir -p android/app/src/main/assets

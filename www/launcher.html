@@ -445,10 +445,16 @@
     border: 1px dashed rgba(140,225,250,.20); pointer-events: none; animation: spin 26s linear infinite; }
 
   /* ───────── 🪐 순환 멀티 홈 페이지 ───────── */
-  #stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; touch-action: none; }
-  #pager { display: flex; height: 100%; width: 100%; will-change: transform; }
-  #pager.snap { transition: transform .3s cubic-bezier(.22,.7,.3,1); }
-  .page { flex: 0 0 100%; width: 100%; height: 100%; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
+  #stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; touch-action: none; perspective: 1400px; perspective-origin: 50% 46%; }
+  #pager { display: flex; height: 100%; width: 100%; will-change: transform; transform-style: preserve-3d; }
+  /* 🛝 부드럽고 고급스러운 슬라이드: 살짝 튀어오르는 탄성 곡선 + 원근(뒤로 물러나며 흐려지는) 효과 */
+  #pager.snap { transition: transform .46s cubic-bezier(.16,.9,.22,1.03); }
+  .page { flex: 0 0 100%; width: 100%; height: 100%; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative;
+    transition: transform .46s cubic-bezier(.16,.9,.22,1.03), opacity .4s ease, filter .4s ease;
+    transform: scale(.955) translateZ(-70px); opacity: .38; filter: saturate(.72) brightness(.86);
+    will-change: transform, opacity; backface-visibility: hidden; }
+  .page.cur { transform: scale(1) translateZ(0); opacity: 1; filter: none; }
+  @media (prefers-reduced-motion: reduce) { #pager.snap, .page { transition-duration: .12s; } }
   .pgrid { flex: 1 1 auto; min-height: 0; display: grid; gap: 7px 3px; padding: 5px 2px 2px;
     grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
     grid-template-rows: repeat(var(--rows, 5), minmax(0, 1fr)); }
@@ -712,8 +718,14 @@
       <div class="sw on" id="swspin" role="switch" aria-checked="true"></div></div>
     <div class="row"><div class="grow">궤도에 올릴 앱<small id="orbdesc">고른 앱만 궤도를 돌아요 (최대 9개).</small></div>
       <button id="orbpick">고르기</button></div>
-    <div class="row"><div class="grow">별똥별 · 운석<small>손끝을 따라 별똥별이 지나가고, 작은 운석이 천천히 떠다녀요.</small></div>
+    <div class="row"><div class="grow">별똥별 · 운석<small>손끝을 따라 별똥별이 지나가고, 운석이 소수 정예로 떠다녀요.</small></div>
       <div class="sw on" id="swfx" role="switch" aria-checked="true"></div></div>
+    <div class="row"><div class="grow">☄️ 운석 속도<small>왼쪽은 느긋, 오른쪽은 빠릿. 지금 떠 있는 운석에도 바로 적용돼요.</small></div>
+      <input type="range" id="meteorsld" min="60" max="220" step="10" value="125" aria-label="운석 속도"></div>
+    <div class="row"><div class="grow">🪐 행성 투명도<small>앱을 가리지 않게 은은하게 떠 있어요. 오른쪽일수록 진해져요.</small></div>
+      <input type="range" id="planetsld" min="20" max="100" step="5" value="55" aria-label="행성 투명도"></div>
+    <div class="row"><div class="grow">👆 클릭 방식<small>✊ 주먹과 👆 엄지·검지(두 번 톡톡) 중 무엇으로 누를지 골라요.</small></div>
+      <div class="seg" id="clickseg"><button data-c="0">✊+👆 둘 다</button><button data-c="1">✊ 주먹</button><button data-c="2">👆 핀치</button></div></div>
     <div class="row"><div class="grow">🪐 정각 행성 직렬 · 🛸 우주선<small>정각에 앱 9개가 가로 일렬로 모였다가 탐사선이 지나가요.</small></div>
       <button id="shippass">미리보기</button></div>
     <div class="row"><div class="grow">하단 고정 앱<small id="dockdesc">아래 독에 놓을 앱을 골라요 (최대 9개, 넣은 만큼만).</small></div>

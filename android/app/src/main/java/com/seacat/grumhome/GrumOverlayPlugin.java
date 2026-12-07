@@ -37,7 +37,12 @@ public class GrumOverlayPlugin extends Plugin {
         JSObject o = new JSObject();
         o.put("accessibility", GrumAgentService.isOn());
         o.put("overlay", Settings.canDrawOverlays(c));
-        if (on && !Settings.canDrawOverlays(c)) { o.put("ok", false); o.put("why", "overlay"); call.resolve(o); return; }
+        if (on && !Settings.canDrawOverlays(c)) {
+            // '다른 앱 위에 표시' 권한이 없으면 토스트만 띄우지 말고 그 설정 화면을 바로 열어 줘요 (v1.0.6)
+            o.put("ok", false); o.put("why", "overlay");
+            try { openOverlaySettings(c); } catch (Exception e) { }
+            call.resolve(o); return;
+        }
         if (on && !GrumAgentService.isOn()) {
             o.put("ok", false); o.put("why", "accessibility");
             try { getActivity().startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); } catch (Exception e) { }
@@ -52,6 +57,43 @@ public class GrumOverlayPlugin extends Plugin {
             ContextCompat.startForegroundService(c, new Intent(c, OverlayService.class).setAction(OverlayService.ACTION_HAND).putExtra("on", on));
             o.put("ok", true); call.resolve(o);
         } catch (Exception e) { call.reject("start failed: " + e.getMessage()); }
+    }
+
+    /** 📲 '다른 앱 위에 표시' 설정 화면을 이 앱으로 바로 열어요 (권한을 켜고 돌아오면 바로 쓸 수 있어요) */
+    private void openOverlaySettings(Context c) {
+        Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + c.getPackageName()));
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            android.app.Activity a = getActivity();
+            if (a != null) { a.startActivity(i); return; }
+        } catch (Exception ignored) { }
+        c.startActivity(i);
+    }
+
+    /**
+     * 🧲 런처 화면의 아이콘·단추 자리(0~1 좌표)를 손 커서의 자석 목표로 알려 줘요.
+     * 접근성 노드로도 잡히지만, 홈 화면 캔버스(궤도 위 행성)는 웹이 아는 자리가 더 정확해요.
+     * pts = [[x, y], …] (화면 0~1)
+     */
+    @PluginMethod
+    public void handTargets(PluginCall call) {
+        try {
+            com.getcapacitor.JSArray arr = call.getArray("pts");
+            float[] out = null;
+            if (arr != null && arr.length() > 0) {
+                int n = Math.min(80, arr.length());
+                out = new float[n * 2];
+                for (int i = 0; i < n; i++) {
+                    org.json.JSONArray p = arr.optJSONArray(i);
+                    if (p == null || p.length() < 2) { out[i * 2] = -1; out[i * 2 + 1] = -1; continue; }
+                    out[i * 2] = (float) Math.max(0, Math.min(1, p.optDouble(0, 0)));
+                    out[i * 2 + 1] = (float) Math.max(0, Math.min(1, p.optDouble(1, 0)));
+                }
+            }
+            GrumAgentService.handWebTargets(out);
+            JSObject o = new JSObject(); o.put("ok", true); o.put("n", out == null ? 0 : out.length / 2);
+            call.resolve(o);
+        } catch (Exception e) { call.reject("targets failed"); }
     }
 
     @PluginMethod
@@ -81,12 +123,14 @@ public class GrumOverlayPlugin extends Plugin {
         if (call.hasOption("flipX")) e.putBoolean("hand_flip_x", Boolean.TRUE.equals(call.getBoolean("flipX", false)));
         if (call.hasOption("flipY")) e.putBoolean("hand_flip_y", Boolean.TRUE.equals(call.getBoolean("flipY", false)));
         if (call.hasOption("speed")) e.putFloat("hand_speed", Math.max(0.3f, Math.min(3f, call.getFloat("speed", 1f))));
+        if (call.hasOption("quick")) e.putInt("hand_click", Math.max(0, Math.min(2, call.getInt("quick", 0))));
         e.apply();
         OverlayService.applyHandTuning();
         JSObject o = new JSObject();
         o.put("flipX", sp.getBoolean("hand_flip_x", false));
         o.put("flipY", sp.getBoolean("hand_flip_y", false));
         o.put("speed", sp.getFloat("hand_speed", 1f));
+        o.put("quick", sp.getInt("hand_click", 0));
         call.resolve(o);
     }
 
