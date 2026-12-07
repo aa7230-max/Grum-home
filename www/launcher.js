@@ -6,10 +6,13 @@
   const $ = id => document.getElementById(id);
   const cap = window.Capacitor;
   const isNative = !!(cap && cap.isNativePlatform && cap.isNativePlatform());
-  const L = isNative && cap.registerPlugin ? cap.registerPlugin('GrumLauncher') : null;
-  const OV = isNative && cap.isPluginAvailable && cap.isPluginAvailable('GrumOverlay') ? cap.registerPlugin('GrumOverlay') : null;
-  const WPLUG = isNative && cap.isPluginAvailable && cap.isPluginAvailable('GrumWidgets') ? cap.registerPlugin('GrumWidgets') : null;
-  const UP = isNative && cap.isPluginAvailable && cap.isPluginAvailable('GrumUpdate') ? cap.registerPlugin('GrumUpdate') : null;
+  /* 플러그인 연결도 하나가 실패해도 나머지 화면은 그대로 뜨게 따로 감싸요.
+     (실기기 WebView 에서 registerPlugin 이 예외를 던져 화면이 통째로 비는 일 방지) */
+  let L = null, OV = null, WPLUG = null, UP = null;
+  try { L = isNative && cap.registerPlugin ? cap.registerPlugin('GrumLauncher') : null; } catch (e) { console.error('[구름 홈] GrumLauncher 연결 실패', e); }
+  try { OV = isNative && cap.isPluginAvailable && cap.isPluginAvailable('GrumOverlay') ? cap.registerPlugin('GrumOverlay') : null; } catch (e) { console.error('[구름 홈] GrumOverlay 연결 실패', e); }
+  try { WPLUG = isNative && cap.isPluginAvailable && cap.isPluginAvailable('GrumWidgets') ? cap.registerPlugin('GrumWidgets') : null; } catch (e) { console.error('[구름 홈] GrumWidgets 연결 실패', e); }
+  try { UP = isNative && cap.isPluginAvailable && cap.isPluginAvailable('GrumUpdate') ? cap.registerPlugin('GrumUpdate') : null; } catch (e) { console.error('[구름 홈] GrumUpdate 연결 실패', e); }
 
   const S = {
     apps: [], byPkg: new Map(), use: {}, pin: [], dockPin: [], q: '', cat: '',
@@ -107,7 +110,26 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const norm = s => String(s || '').toLowerCase().replace(/[^0-9a-z가-힣]/g, '');
   let toastT = 0;
-  function toast(t, ms) { const el = $('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), ms || 2400); }
+  function toast(t, ms) { const el = $('toast'); if (!el) return; el.textContent = t; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), ms || 2400); }
+  /* 🚨 실기기(안드로이드 WebView)에서 원인을 바로 알 수 있게: 잡히지 않은 오류를 짧게 띄워요.
+     화면이 통째로 비는 사고는 대부분 여기서 원인이 보여요 (5초에 한 번만). */
+  let lastErrAt = 0;
+  function bootError(msg) {
+    try {
+      console.error('[구름 홈 오류]', msg);
+      if (Date.now() - lastErrAt < 5000) return;
+      lastErrAt = Date.now();
+      toast('⚠ ' + String(msg || '화면 오류').slice(0, 90), 5200);
+    } catch (e) { }
+  }
+  addEventListener('error', ev => {
+    const m = (ev && (ev.message || (ev.error && ev.error.message))) || '스크립트 오류';
+    bootError(m);
+  });
+  addEventListener('unhandledrejection', ev => {
+    const r = ev && ev.reason;
+    bootError((r && (r.message || String(r))) || '약속 오류');
+  });
   /* 🌌 상단 성운에 에메랄드·시안 오로라가 잠시 이는 연출 (CSS 클래스만 — 매 프레임 비용 0) */
   let auroraT = 0;
   function aurora(ms) {
@@ -321,6 +343,7 @@
     else toast('앱 목록을 읽지 못했어요');
   }
   function applyApps(list, cached) {
+    S.booting = false;                       // 이제 진짜 앱 목록이에요
     S.apps = list.slice();
     if (S.apps.length) S.demo = false;
     S.byPkg = new Map(S.apps.map(a => [a.pkg, a]));
@@ -328,6 +351,14 @@
     ensureSats();
     renderCats(); ensureOrb(); renderHome(); renderAll(); buildOrbit(); updateOrbDesc();
     if ($('appdesc')) $('appdesc').textContent = (cached ? '지금은 기억해 둔 목록이에요. ' : '') + S.apps.length + '개 앱';
+  }
+
+  /* 앱 목록을 읽기 전에도 홈·독이 비지 않게 내장 앱(구름·소드 월드·노트·커맨드 링)을 먼저 붙여 둬요.
+     loadApps() 가 끝나면 applyApps() 가 진짜 목록으로 바꿔요. */
+  function seedBuilt() {
+    if (!(S.byPkg instanceof Map)) S.byPkg = new Map();
+    for (const b of BUILT) S.byPkg.set(b.pkg, b);
+    if (!S.apps.length) { S.booting = true; S.apps = BUILT.slice(); }
   }
 
   /* ── 사용 빈도 (자주 쓰는 앱 자동 앞배치) ── */
@@ -743,6 +774,8 @@
     else { top.forEach(add); }
     if (out.length < 5) add(appOf('grum://chat'));
     for (const k of ['phone', 'sms', 'camera', 'browser', 'gallery']) { if (out.length >= 5) break; pickKind(k).forEach(add); }
+    // 앱 목록을 아직 못 읽었을 때도 독이 비지 않게 내장 앱(구름·소드 월드…)으로 채워요
+    if (!S.apps.length || S.booting) for (const b of BUILT) { if (out.length >= 5) break; add(appOf(b.pkg)); }
     for (const a of S.apps) { if (out.length >= 5) break; add(a); }
     return out;
   }
@@ -992,7 +1025,8 @@
   function normalizeLayout() {
     if (!S.layout || typeof S.layout !== 'object' || !S.layout.map) S.layout = { map: {} };
     S.pages = Math.max(1, Math.min(6, (S.pages | 0) || 3));
-    const known = S.apps.length > 0;               // 앱 목록을 실제로 읽었을 때만 '없는 앱'을 가려요
+    // ⚠ 시작 직후에는 내장 앱만 임시로 들어 있어요(S.booting) — 이때는 '없는 앱'을 가리지 않아요
+    const known = S.apps.length > 0 && !S.booting;
     for (let p = 1; p <= S.pages; p++) {
       const src = Array.isArray(S.layout.map[p]) ? S.layout.map[p].slice() : [];
       const out = [], used = new Set();
@@ -5400,50 +5434,108 @@
   window.grumGoHome = function () { resetGestures(); showView('home'); };
   window.grumOpen = function (what) { if (what === 'launcher') return showView('home'); if (!what || what === 'chat') return askGrum(''); goApp(what); };
 
+  /* ── 시작 ──
+     ⚠ 실기기(안드로이드 WebView)에서 한 단계가 예외를 던지거나 응답이 없어도
+       별·은하수·구름펫·독·홈이 통째로 멈추지 않게, 단계마다 따로 감싸요.
+       실패한 단계는 console.error 로 남기고 다음 단계로 넘어가요. */
   async function boot() {
-    bindRing(); bindSheet(); bindCalDay(); bindSearch(); bindNav(); bindOrbit(); bindPick(); bindTaps(); bindMoonMenu();
-    bindPager(); bindFolder(); bindDrawerScroll(); watchGestures(); bindSysWidgetEvents(); bindDockPick(); bindTapGate();
-    S.use = store.get(K.use, {}); S.pin = store.get(K.pin, []); S.dockPin = store.get(K.dock, []);
-    S.recent = store.get(K.recent, []);
-    S.sats = store.get(K.sats, {}) || {};
-    S.fnames = store.get(K.fname, {}) || {};
-    S.orb = store.get(K.orb, null);
-    // 홈 페이지 배치 · 아이콘 모양 · 메모를 기억해 둔 대로 (업데이트가 와도 그대로 살려요)
-    S.icon = Object.assign({ shape: 'squircle', size: 1, alpha: 1 }, store.get(K.iconopt, {}) || {});
-    let lay = store.get(K.layout, null);
-    if (!lay || !lay.all) { const bak = store.get(K.layout + '.bak', null); if (bak && bak.all) lay = bak; }  // 🛟 백업에서 복구
-    S.size = sizeKey();
-    S.layouts = (lay && lay.all) ? lay.all : {};
-    if (lay && lay.map && !(S.layouts && S.layouts.narrow)) {
-      S.layouts.narrow = { pages: lay.pages || 3, grid: lay.grid || defaultGridFor('narrow'), map: lay.map };
+    const failed = [];
+    async function step(name, fn) {
+      try { return await fn(); }
+      catch (e) { failed.push(name); console.error('[구름 홈 시작] ' + name + ' 실패', e); return undefined; }
     }
-    applySizeSlot(S.size);
-    S.memo = store.get(K.memo, '') || '';
-    applyHomeStyle();
-    renderCats();
-    tickClock(); setInterval(tickClock, 15000);
-    stars(); initBattery(); initWeather(); loadPet(); FX.init(); PHY.initTilt();
+    const waitMax = (p, ms) => Promise.race([Promise.resolve(p), new Promise(r => setTimeout(r, ms))]);
+
+    // 1) 화면 조작 연결 — 하나가 실패해도 나머지는 그대로 붙어요
+    await step('bindRing', bindRing);
+    await step('bindSheet', bindSheet);
+    await step('bindCalDay', bindCalDay);
+    await step('bindSearch', bindSearch);
+    await step('bindNav', bindNav);
+    await step('bindOrbit', bindOrbit);
+    await step('bindPick', bindPick);
+    await step('bindTaps', bindTaps);
+    await step('bindMoonMenu', bindMoonMenu);
+    await step('bindPager', bindPager);
+    await step('bindFolder', bindFolder);
+    await step('bindDrawerScroll', bindDrawerScroll);
+    await step('watchGestures', watchGestures);
+    await step('bindSysWidgetEvents', bindSysWidgetEvents);
+    await step('bindDockPick', bindDockPick);
+    await step('bindTapGate', bindTapGate);
+
+    // 2) 기억해 둔 배치·설정 읽기
+    await step('state', () => {
+      S.use = store.get(K.use, {}); S.pin = store.get(K.pin, []); S.dockPin = store.get(K.dock, []);
+      S.recent = store.get(K.recent, []);
+      S.sats = store.get(K.sats, {}) || {};
+      S.fnames = store.get(K.fname, {}) || {};
+      S.orb = store.get(K.orb, null);
+      // 홈 페이지 배치 · 아이콘 모양 · 메모를 기억해 둔 대로 (업데이트가 와도 그대로 살려요)
+      S.icon = Object.assign({ shape: 'squircle', size: 1, alpha: 1 }, store.get(K.iconopt, {}) || {});
+      let lay = store.get(K.layout, null);
+      if (!lay || !lay.all) { const bak = store.get(K.layout + '.bak', null); if (bak && bak.all) lay = bak; }  // 🛟 백업에서 복구
+      S.size = sizeKey();
+      S.layouts = (lay && lay.all) ? lay.all : {};
+      if (lay && lay.map && !(S.layouts && S.layouts.narrow)) {
+        S.layouts.narrow = { pages: lay.pages || 3, grid: lay.grid || defaultGridFor('narrow'), map: lay.map };
+      }
+      S.memo = store.get(K.memo, '') || '';
+    });
+    await step('applySizeSlot', () => applySizeSlot(S.size));
+    await step('applyHomeStyle', applyHomeStyle);
+    await step('renderCats', renderCats);
+    await step('clock', () => { tickClock(); setInterval(tickClock, 15000); });
+
+    // 3) 앱 목록을 읽기 전에도 홈·독을 먼저 한 번 그려 둬요 (빈 화면 방지)
+    await step('seedBuilt', seedBuilt);
+    await step('renderHome(boot)', renderHome);
+
+    // 4) 배경 · 펫 — 여기서 하나가 실패해도 위의 홈·독은 그대로 남아요
+    await step('stars', stars);
+    await step('initBattery', () => waitMax(initBattery(), 6000));
+    await step('initWeather', () => waitMax(initWeather(), 6000));
+    await step('loadPet', loadPet);
+    await step('FX.init', () => FX.init());
+    await step('PHY.initTilt', () => PHY.initTilt());
     // 가끔(26초마다 1/3쯤) 구름이 숨을 쉬듯 오로라가 아주 잠깐 어려요
-    setInterval(() => { if (!document.hidden && Math.random() < .34) aurora(3200); }, 26000);
-    nebula();
-    let nbt = 0;
-    addEventListener('resize', () => { clearTimeout(nbt); nbt = setTimeout(nebula, 260); });
-    if ($('wx')) $('wx').onclick = () => toast(S.weather ? (S.weather.place || '') + ' ' + S.weather.label + ' ' + Math.round(S.weather.temp) + '도' : '날씨는 구름 앱을 한 번 열면 사는 곳 기준으로 받아 와요');
-    await loadApps(false);
-    refreshNotifs();
-    loadCal(false);
-    setInterval(() => { if (!document.hidden) loadCal(false); }, 15 * 60000);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshNotifs(); });
-    requestAnimationFrame(orbitLoop);
-    try { sessionStorage.setItem('holoReturn', '1'); } catch (e) { }   // 뒤로가기로 대화창이 열리지 않게 app.js와 약속
-    try { history.pushState({ holo: 'home' }, ''); } catch (e) { }
+    await step('auroraTimer', () => setInterval(() => { if (!document.hidden && Math.random() < .34) aurora(3200); }, 26000));
+    await step('nebula', nebula);
+    await step('resizeNebula', () => {
+      let nbt = 0;
+      addEventListener('resize', () => { clearTimeout(nbt); nbt = setTimeout(nebula, 260); });
+    });
+    await step('wxButton', () => {
+      if ($('wx')) $('wx').onclick = () => toast(S.weather ? (S.weather.place || '') + ' ' + S.weather.label + ' ' + Math.round(S.weather.temp) + '도' : '날씨는 구름 앱을 한 번 열면 사는 곳 기준으로 받아 와요');
+    });
+
+    // 5) 진짜 앱 목록 (폰 플러그인이 응답하지 않아도 8초 뒤엔 다음 단계로 넘어가요)
+    await step('loadApps', () => waitMax(loadApps(false), 8000));
+    await step('renderAfterApps', () => { renderHome(); renderDock(); });
+    await step('refreshNotifs', () => waitMax(refreshNotifs(), 5000));
+    await step('loadCal', () => waitMax(loadCal(false), 5000));
+    await step('calTimer', () => setInterval(() => { if (!document.hidden) loadCal(false); }, 15 * 60000));
+    await step('visibility', () => document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshNotifs(); }));
+    await step('orbitLoop', () => requestAnimationFrame(orbitLoop));
+    await step('holoReturn', () => { try { sessionStorage.setItem('holoReturn', '1'); } catch (e) { } });   // 뒤로가기로 대화창이 열리지 않게 app.js와 약속
+    await step('history', () => { try { history.pushState({ holo: 'home' }, '', ''); } catch (e) { } });
     // 🧭 폰 쪽(MainActivity)에 "지금 런처 화면이 살아 있다"고 알려 둬요.
     //    그래야 뒤로가기(손등 뒤집기 포함)가 대화창(index.html)으로 넘어가지 않고 런처에 머물러요.
-    tellLauncherAlive(true);
-    if (L && L.homeState) L.homeState().then(r => { S.defaultHome = !!(r && r.default); if (!S.defaultHome) toast('⚙ 에서 구름 홈을 기본 홈 앱으로 고를 수 있어요', 3600); }).catch(() => { });
+    await step('launcherAlive', () => tellLauncherAlive(true));
+    await step('homeState', () => {
+      if (L && L.homeState) L.homeState().then(r => { S.defaultHome = !!(r && r.default); if (!S.defaultHome) toast('⚙ 에서 구름 홈을 기본 홈 앱으로 고를 수 있어요', 3600); }).catch(() => { });
+    });
     // 앱이 홈 버튼으로 열렸다면 이미 이 화면이에요. 폰 앱에서 손 제스처 상태만 살짝 확인해 둬요.
-    setTimeout(() => { if (OV && OV.handState) OV.handState().catch(() => { }); }, 1200);
+    await step('handState', () => setTimeout(() => { if (OV && OV.handState) OV.handState().catch(() => { }); }, 1200));
+
+    // 6) 마지막 점검: 홈 격자가 정말 그려졌는지 보고, 비어 있으면 한 번 더 그려요
+    await step('verifyHome', () => {
+      if (!document.querySelectorAll('#home .app, #dock .app').length) { ensureLayout(); renderHome(); renderDock(); }
+    });
+    if (failed.length) console.warn('[구름 홈 시작] 실패한 단계:', failed.join(', '));
+    window.GRUM_BOOT_OK = true;
   }
+
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
   // 시험·미리보기에서 쓰도록

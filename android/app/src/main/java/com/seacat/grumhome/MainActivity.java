@@ -93,7 +93,7 @@ public class MainActivity extends BridgeActivity {
         try { if (getBridge() != null) wv = getBridge().getWebView(); } catch (Exception ignored) { }
         String url = "";
         try { url = wv == null ? "" : String.valueOf(wv.getUrl()); } catch (Exception ignored) { }
-        if (url != null && (url.contains("launcher.html") || url.endsWith("/"))) {
+        if (url != null && (url.contains("launcher.html") || url.contains("index.html") || url.endsWith("/"))) {
             try { wv.evaluateJavascript("window.grumBack&&window.grumBack()", null); } catch (Exception ignored) { }
             return;
         }

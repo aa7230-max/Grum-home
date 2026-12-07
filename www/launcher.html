@@ -581,6 +581,42 @@
 </style>
 </head>
 <body>
+<script>
+/* 🚨 화면이 비는 사고를 바로 알 수 있게 — 아직 다 그려지기 전에 난 첫 오류를 화면에 짧게 띄워요. */
+(function () {
+  var shown = 0;
+  function panel(msg) {
+    try {
+      if (shown) return;
+      shown = 1;
+      var d = document.createElement('div');
+      d.id = 'booterr';
+      d.style.cssText = 'position:fixed;left:10px;right:10px;bottom:56px;z-index:99999;background:rgba(58,18,32,.96);color:#ffd9e2;border:1px solid #ff7b96;border-radius:14px;padding:10px 12px;font:12.5px/1.5 -apple-system,"Malgun Gothic",sans-serif;white-space:pre-wrap;word-break:break-word';
+      d.textContent = '⚠ ' + msg + '\n아래 「다시 열기」를 눌러 주세요.';
+      var b = document.createElement('button');
+      b.type = 'button'; b.textContent = '다시 열기';
+      b.style.cssText = 'margin-top:8px;display:block;padding:7px 14px;border-radius:999px;border:0;background:#ffd9e2;color:#3a1220;font-weight:700';
+      b.onclick = function () { location.reload(); };
+      d.appendChild(b);
+      (document.body || document.documentElement).appendChild(d);
+    } catch (e) { }
+  }
+  window.addEventListener('error', function (e) {
+    if (window.GRUM_BOOT_OK) return;
+    panel((e && (e.message || (e.error && e.error.message))) || '스크립트를 불러오지 못했어요');
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    if (window.GRUM_BOOT_OK) return;
+    var r = e && e.reason, m = (r && (r.message || String(r))) || '';
+    if (m) panel(m);
+  });
+  setTimeout(function () {
+    if (window.GRUM_BOOT_OK) return;
+    if (window.GrumHome && document.querySelectorAll('#home .app, #dock .app').length) return;
+    panel('화면을 그리는 중에 멈췄어요');
+  }, 9000);
+})();
+</script>
 <div id="bg" aria-hidden="true"><canvas id="nebula"></canvas><canvas id="stars"></canvas><div class="grid"></div><div class="scan"></div></div>
 <div id="aurora" aria-hidden="true"></div>
 <canvas id="fx" aria-hidden="true"></canvas>
