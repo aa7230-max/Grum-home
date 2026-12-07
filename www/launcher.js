@@ -26,7 +26,7 @@
   try { UP = isNative ? plug('GrumUpdate') : null; } catch (e) { console.error('[구름 홈] GrumUpdate 연결 실패', e); }
 
   /* ── 버전 (설정·업데이트 표시에 써요) ── */
-  const GRUM_VERSION = '1.0.8';
+  const GRUM_VERSION = '1.0.9';
 
   const S = {
     apps: [], byPkg: new Map(), use: {}, pin: [], dockPin: [], q: '', cat: '',
@@ -779,6 +779,7 @@
       if (!still) forgetApp(pkg);
       toast(still ? '그대로 있어요 (삭제를 취소했어요)' : '앱을 지웠어요');
       if (S.view === 'drawer') { renderCats(); renderAll(); }
+      gridDirty = true;   // 목록이 바뀌었어요 — 다음에 서랍을 열 때 다시 그려요
     }, 700);
   });
   /* 지운 앱의 흔적 정리: 홈 배치(모음 포함)·하단 독·궤도에서 빼요.
@@ -1547,6 +1548,22 @@
   // 📅 달력은 한 달(7칸 × 6줄)을 그려야 해서 넓게(4칸) 잡아요. 세로는 격자 3줄.
   const WDIM = { month: { w: 4, h: 4 }, weather: { w: 2, h: 1 }, agenda: { w: 2, h: 1 }, memo: { w: 2, h: 2 }, ask: { w: 2, h: 1 } };
   const P = { i: 0, n: 1, track: false };
+  /* 🎞 페이지 판은 transform 만, 그리고 프레임에 한 번만 써요 (끊김 없는 60fps 추종) */
+  let PGDRAW = 0, PGWANT = 0;
+  function pagerApply(v) {
+    PGDRAW = 0;
+    const pg = $('pager');
+    if (pg) pg.style.transform = 'translate3d(' + v + '%,0,0)';
+  }
+  function pagerTarget(v) {          // 손가락을 따라갈 때: 다음 프레임에 한 번만
+    PGWANT = v;
+    if (!PGDRAW) PGDRAW = requestAnimationFrame(() => pagerApply(PGWANT));
+  }
+  function pagerNow(v) {            // 확정·복귀: 밀린 프레임을 버리고 바로
+    if (PGDRAW) { cancelAnimationFrame(PGDRAW); PGDRAW = 0; }
+    PGWANT = v;
+    pagerApply(v);
+  }
   const DR = { on: false, item: null, from: null, el: null, sx: 0, sy: 0, x: 0, y: 0, moved: 0, t0: 0, hot: null, ghost: null };
   let FD = { entry: null, page: 0 };
   let folderSeq = 1;
@@ -1704,7 +1721,7 @@
     // 태양계로 돌아오면 남아 있던 검색어·분류를 지워요 (궤도가 늘 '내가 고른 9개'로 보이게)
     if (i === 0) clearSearchState();
     pager.classList.toggle('snap', !instant);
-    pager.style.transform = 'translate3d(' + (-i * 100) + '%,0,0)';
+    pagerNow(-i * 100);
     // 🛝 지금 페이지는 앞으로, 나머지는 살짝 뒤로(원근) — 넘기는 느낌이 부드럽고 고급스러워요
     const kids = pager.children;
     for (let k = 0; k < kids.length; k++) kids[k].classList.toggle('cur', k === i);
@@ -1724,10 +1741,10 @@
     // 끝에서 넘기면 반대편에서 이어져 들어와요 (한 바퀴 도는 느낌)
     O.hidden = next !== 0;
     pager.classList.add('snap');
-    pager.style.transform = 'translate3d(' + (-(P.i + dir) * 100) + '%,0,0)';
+    pagerNow(-(P.i + dir) * 100);
     setTimeout(() => {
       pager.classList.remove('snap');
-      pager.style.transform = 'translate3d(' + (-next * 100) + '%,0,0)';
+      pagerNow(-next * 100);
       P.i = next;
       if (next > 0) S.page = next;
       const kids = pager.children;
@@ -1735,7 +1752,7 @@
       renderDots();
       if (next === 0) buildOrbit();
       applyHomeStyle();
-    }, 280);
+    }, 320);
   }
 
   function pageGrid(p) { return document.querySelector('.gridpage[data-page="' + p + '"] .pgrid'); }
@@ -2641,8 +2658,9 @@
     P.trackAt = 0;
     try {
       const pager = $('pager');
-      if (pager) { pager.classList.add('snap'); pager.style.transform = 'translate3d(' + (-P.i * 100) + '%,0,0)'; }
+      if (pager) { pager.classList.add('snap'); pagerNow(-P.i * 100); }
     } catch (e) { }
+    try { if (DRW.peeking) { DRW.peeking = false; drwClose(); } } catch (e) { }
     if (DR.on) { DR.on = false; stopDragListeners(); }
     try { O.drag = false; O.holdRot = false; O.moved = 0; } catch (e) { }
     try {
@@ -2704,15 +2722,16 @@
   }
   function bindPager() {
     const stage = $('stage'); if (!stage) return;
-    let st = null, axis = '', base = 0, lastX = 0, vx = 0, lastT = 0, played = 0;
+    let st = null, axis = '', base = 0, lastX = 0, vx = 0, lastT = 0, played = 0, lastY = 0, vy = 0, vyT = 0;
     // 손 시뮬레이션(주입된 끌기)은 손끝이 비스듬히 흔들려도 넘어가야 해요: 화면 너비의 20% 또는 88px
     const flipPx = () => Math.max(FLIP_PX, Math.round((stage.clientWidth || window.innerWidth || 412) * FLIP_RATIO));
-    const rest = () => { try { const pg = $('pager'); if (pg) pg.style.transform = 'translate3d(' + (-P.i * 100) + '%,0,0)'; } catch (e) { } };
+    const rest = () => { try { pagerNow(-P.i * 100); } catch (e) { } };
     stage.addEventListener('pointerdown', e => {
       if (DR.on) return;
       if (e.target.closest('input, textarea')) return;
       st = { x: e.clientX, y: e.clientY, t: Date.now(), onCanvas: !!e.target.closest('#orbit'), gen: gestGen };
       axis = ''; vx = 0; lastX = e.clientX; lastT = Date.now();
+      lastY = e.clientY; vy = 0; vyT = Date.now();
       played = (e.target.closest('#orbit') && O.drag) ? 2 : 0;   // 궤도를 직접 돌리는 중이면 넘기지 않아요
     }, true);
     window.addEventListener('pointermove', e => {
@@ -2733,7 +2752,21 @@
         if (Math.abs(dx) > Math.max(20, stage.clientWidth * 0.14) && Math.abs(dx) > Math.abs(dy)) {
           axis = 'x'; P.track = true; P.trackAt = Date.now(); base = -P.i * 100;
           $('pager').classList.remove('snap'); lastX = e.clientX; lastT = performance.now();
-        } else return;
+          if (DRW.peeking) { DRW.peeking = false; drwClose(); }   // 올라오던 서랍은 다시 내려 둬요
+        } else {
+          // ⬆️ 위로 밀면 서랍이 손가락을 묵직하게 따라 올라와요 (프레임에 한 번만 써서 끊김 없이)
+          if (!played && !DRW.peeking && dy < -10 && Math.abs(dx) < 44) { DRW.peeking = true; drwDrag(0); }
+          if (DRW.peeking) {
+            const nowY = performance.now();
+            vy = (e.clientY - lastY) / Math.max(1, nowY - vyT); lastY = e.clientY; vyT = nowY;
+            // 서랍은 화면 전체를 덮으니 '화면 높이'를 기준으로, 손가락에 거의 1:1로 붙어 따라와요
+            const h = Math.max(360, window.innerHeight || stage.clientHeight || 720);
+            const raw = Math.max(0, Math.min(0.95, (-dy / h) * 1.15));
+            // 처음엔 묵직하게(저항), 끝으로 갈수록 부드럽게 따라와요
+            drwPaintSoon(Math.pow(raw, 0.95));
+          }
+          return;
+        }
       }
       if (axis === 'lock') { if (played) rest(); return; }
       if (axis !== 'x') return;
@@ -2745,7 +2778,7 @@
       if ((P.i === 0 && dx > 0) || (P.i === P.n - 1 && dx < 0)) pct *= 0.35;
       const lo = -(P.n - 1) * 100 - 18, hi = 18;
       const v = Math.max(lo, Math.min(hi, base + pct));
-      $('pager').style.transform = 'translate3d(' + v + '%,0,0)';
+      pagerTarget(v);
     }, { passive: true });
     window.addEventListener('pointerup', e => {
       if (!st) return;
@@ -2754,10 +2787,20 @@
       const wasX = axis === 'x';
       const didPlay = played > 0;
       st = null; P.track = false;
+      // 올라오던 서랍: 충분히 올라왔거나 위로 튕겼으면 열고, 아니면 제자리로 내려요
+      if (DRW.peeking) {
+        DRW.peeking = false;
+        const up = dy < -70 && Math.abs(dy) > Math.abs(dx) * 1.1 && dt < 1500;
+        const flick = vy < -0.5 && dy < -24 && (performance.now() - vyT) < 140;   // 멈춰 있다 놓으면 튕김 아님
+        if (!didPlay && (up || DRW.p > 0.13 || flick)) showView('drawer');
+        else drwClose();
+        return;
+      }
       const far = Math.abs(dx) >= flipPx();
+      const fast = Math.abs(vx) > 0.62 && (performance.now() - lastT) < 140;   // 마지막 손길이 살아 있을 때만
       const sideways = Math.abs(dx) > Math.abs(dy) * FLIP_STRAIGHT;
       if (wasX) {
-        if (!didPlay && far && sideways) flip(dx < 0 ? 1 : -1);
+        if (!didPlay && (far || (fast && Math.abs(dx) > 34)) && sideways) flip(dx < 0 ? 1 : -1);
         else setPage(P.i);
         return;
       }
@@ -4030,26 +4073,128 @@
   /* 검색어·분류를 확실히 비워요 (서랍을 닫거나 태양계로 돌아올 때) */
   function clearSearchState() {
     S.q = ''; S.cat = '';
+    gridDirty = true;
     try { const q = $('q'); if (q) q.value = ''; } catch (e) { }
     try { const q2 = $('q2'); if (q2) q2.value = ''; } catch (e) { }
     try { renderCats(); } catch (e) { }
     try { if (S.view === 'drawer') renderAll(); } catch (e) { }
     try { buildOrbit(); } catch (e) { }
   }
+  /* ── 서랍 슬라이딩 엔진 (v1.0.9) ─────────────────────────────
+     무게감은 '질량'에서 와요: 손가락을 따라올 때는 1:1로 붙어 있다가
+     손을 떼면 --ease-heavy 곡선으로 길게 감속하며 안착해요.
+     ⚠ transform·opacity 만 씁니다 — filter·backdrop-filter·width/left/top 은 안 써요 (60fps). */
+  const DRW = { p: 0, peeking: false, timer: 0, raf: 0, want: 0 };
+  const DRW_MS = 440;
+  let gridDirty = true;                       // 서랍 목록을 다시 그려야 하나 (열 때만)
+  function drwLayers(on) {
+    const dr = $('drawer'), home = $('home'), dim = $('dim');
+    if (dr) dr.classList.toggle('moving', !!on);
+    if (home) home.classList.toggle('moving', !!on);
+    if (dim) dim.classList.toggle('moving', !!on);
+  }
+  function drwHold(on) {                      // 손가락이 직접 끄는 동안은 트랜지션 없음
+    const dr = $('drawer'), home = $('home'), dim = $('dim');
+    if (dr) dr.classList.toggle('dragging', !!on);
+    if (home) home.classList.toggle('dragging', !!on);
+    if (dim) dim.classList.toggle('dragging', !!on);
+  }
+  /* p: 0 = 완전히 내려간 서랍, 1 = 다 올라온 서랍 */
+  function drwPaint(p) {
+    const dr = $('drawer'), home = $('home'), dim = $('dim');
+    p = Math.max(0, Math.min(1, p || 0));
+    DRW.p = p;
+    if (dr) dr.style.transform = 'translate3d(0,' + ((1 - p) * 100).toFixed(2) + '%,0)';
+    // 홈은 아주 살짝 뒤로 물러나요 (0.04 = 4%만 — 은은하게)
+    if (home) home.style.transform = p > 0.002 ? 'scale(' + (1 - 0.04 * p).toFixed(4) + ') translate3d(0,' + (-7 * p).toFixed(1) + 'px,0)' : '';
+    if (dim) dim.style.opacity = (p * 0.55).toFixed(3);
+  }
+  function drwPaintSoon(p) {                  // 손가락 추종: 프레임에 한 번만 써요
+    DRW.want = p;
+    if (!DRW.raf) DRW.raf = requestAnimationFrame(() => { DRW.raf = 0; drwPaint(DRW.want); });
+  }
+  function drwCancelFrame() {
+    if (DRW.raf) { cancelAnimationFrame(DRW.raf); DRW.raf = 0; }
+  }
+  /* 지금 화면에 보이는 서랍 위치(0~1) — 도중에 방향을 바꿔도 튀지 않게 */
+  function drwProgress() {
+    const dr = $('drawer');
+    if (!dr || dr.classList.contains('away')) return 0;
+    try {
+      const m = new DOMMatrixReadOnly(getComputedStyle(dr).transform);
+      const h = window.innerHeight || 1;
+      return Math.max(0, Math.min(1, 1 - (m.m42 || 0) / h));
+    } catch (e) { return DRW.p; }
+  }
+  /* p0 에서 출발해 to 까지 --ease-heavy 로 감속해요 (첫 프레임은 트랜지션 없이 자리만 잡아요) */
+  function drwGlide(p0, to) {
+    drwHold(true); drwPaint(p0);
+    requestAnimationFrame(() => { drwHold(false); drwPaint(to); });
+  }
+  function drwDrag(p) {                       // 끌기 시작: 서랍을 손가락 밑에 붙여요
+    const dr = $('drawer'); if (!dr) return;
+    drwCancelFrame();
+    clearTimeout(DRW.timer);
+    if ($('home')) $('home').classList.remove('away');
+    dr.classList.remove('away');
+    drwLayers(true); drwHold(true);
+    drwPaint(p || 0);
+  }
+  function drwOpen() {                        // 다 올려요
+    const dr = $('drawer'), home = $('home'); if (!dr) return;
+    clearTimeout(DRW.timer);
+    drwCancelFrame();
+    if (home) home.classList.remove('away');
+    dr.classList.remove('away');
+    drwLayers(true);
+    drwGlide(drwProgress(), 1);
+    DRW.timer = setTimeout(drwSettledOpen, DRW_MS + 70);
+  }
+  function drwSettledOpen() {                 // 다 열린 뒤: 홈은 화면 밑으로 내려 그리기 비용을 아껴요
+    if (S.view !== 'drawer') return;
+    const dr = $('drawer'), home = $('home'), dim = $('dim');
+    drwLayers(false);
+    if (home) { home.classList.add('away'); home.style.transform = ''; }
+    if (dim) dim.style.opacity = '0';
+    if (dr) dr.style.transform = 'translate3d(0,0,0)';
+    DRW.p = 1;
+  }
+  function drwClose(ms) {                     // 내려요 (감속하며 안착)
+    const dr = $('drawer'), home = $('home'), dim = $('dim'); if (!dr) return;
+    if (dr.classList.contains('away')) { DRW.p = 0; return; }
+    clearTimeout(DRW.timer);
+    drwCancelFrame();
+    if (home) home.classList.remove('away');
+    drwLayers(true);
+    drwGlide(drwProgress(), 0);
+    DRW.timer = setTimeout(() => {
+      if (S.view === 'drawer') return;        // 닫는 사이 다시 열었으면 그대로 둬요
+      dr.classList.add('away');
+      if (dr.style) dr.style.transform = '';
+      if (home) { home.classList.remove('away'); home.style.transform = ''; }
+      if (dim) dim.style.opacity = '0';
+      drwLayers(false);
+      DRW.p = 0;
+    }, (ms || DRW_MS) + 70);
+  }
   function showView(v, opt) {
+    const home = $('home'), dr = $('drawer');
     S.view = v;
     if (v === 'home') clearSearchState();
     closeOrbPop();
-    $('home').classList.toggle('away', v !== 'home');
-    $('drawer').classList.toggle('away', v !== 'drawer');
     $('ringbtn').classList.toggle('hidden', v !== 'home');
     if (v === 'drawer') {
-      renderAll();
-      // 쓸어 올려 들어오면 바로 검색창에 커서가 가요 (버튼으로 들어올 땐 예전처럼 조용히)
-      if (opt && opt.focus) $('q2').focus({ preventScroll: true });
+      // 목록을 먼저 채운 뒤 올려요 (빈 시트가 미끄러져 올라오지 않게)
+      if (gridDirty) { renderAll(); gridDirty = false; }
+      drwOpen();
+      // 쓸어 올려 들어오면 서랍이 안착한 뒤 검색창에 커서가 가요 (애니메이션 중 키보드가 끼어들지 않게)
+      if (opt && opt.focus) setTimeout(() => { if (S.view === 'drawer') { try { $('q2').focus({ preventScroll: true }); } catch (e) { } } }, DRW_MS + 40);
       else { try { $('q2').blur(); } catch (e) { } }
+    } else {
+      if (home) home.classList.remove('away');
+      drwClose();
+      $('q').blur();
     }
-    else $('q').blur();
     setTimeout(syncSysWidgets, 120);
     try { history.replaceState({ holo: v }, ''); } catch (e) { }
   }

@@ -22,6 +22,21 @@
 - **✋ 전 화면 손 시뮬레이션**: 카메라로 손을 보고 커서·클릭·끌기·뒤로·최근 앱·볼륨·받아쓰기 (접근성 서비스 + 오버레이)
 - **📲 새 판 확인**: `version.json` 을 보고 새 판이 있으면 앱 안에서 APK 를 받아 설치
 
+## 🎞 모션 (v1.0.9)
+
+전환은 **transform·opacity 두 가지만** 움직여요. filter·backdrop-filter·width/left/top 은 쓰지 않아요(매 프레임 다시 그리면 끊겨요).
+
+| 전환 | 시간 | 곡선 |
+|---|---|---|
+| 좌우 페이지 | 480ms | `cubic-bezier(0.19, 1, 0.22, 1)` (질량감 있는 감속) |
+| 앱 서랍 | 440ms | 위와 같음 — 손가락을 따라올 때는 트랜지션 없이 1:1 |
+| 시트·모달 | 360ms | 위와 같음 |
+| 버튼·아이콘 누름 | 220~260ms | 위와 같음 (튀는 곡선 대신) |
+
+- 손가락 추종은 `requestAnimationFrame` 으로 **프레임에 한 번만** transform 을 써요.
+- 서랍이 올라오면 홈은 `scale(.96)` + 아주 살짝 위로 물러나고 어두워져요(어둑함은 투명도만 바꾸는 `#dim`).
+- 다 열리면 홈은 화면에서 내려 그리기 비용을 아끼고, 닫을 때 다시 드러나며 제자리로 돌아와요.
+
 ## 폰에 설치
 
 1. [Releases](https://github.com/aa7230-max/Grum-home/releases/latest) 에서 **`grum-home.apk`** 를 받아 설치 (출처를 모르는 앱 허용).
@@ -39,12 +54,8 @@
 
 ```bash
 npm ci                                    # @capacitor/android 만 씁니다
-mkdir -p android/app/src/main/assets
-rm -rf android/app/src/main/assets/public
-cp -r www android/app/src/main/assets/public
-cp capacitor.config.json android/app/src/main/assets/capacitor.config.json
-echo '[]' > android/app/src/main/assets/capacitor.plugins.json
-cd android && ./gradlew assembleRelease -PgrumBuild=1
+sh scripts/sync-web.sh                    # www → android/app/src/main/assets/public (index.html 포함)
+cd android && ./gradlew assembleRelease -PgrumBuild=9
 # -> android/app/build/outputs/apk/release/app-release.apk
 ```
 

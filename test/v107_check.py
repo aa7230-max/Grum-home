@@ -10,6 +10,7 @@
 - 스크린샷 → /workspace/downloads/grum107-recent-apps-412.png
 """
 import http.server
+import json
 import os
 import socketserver
 import threading
@@ -20,6 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WWW = os.path.join(ROOT, "www")
 OUT = os.environ.get("GRUM_SHOT_DIR", "/workspace/downloads")
 PORT = int(os.environ.get("GRUM_TEST_PORT", "8797"))
+EXPECT_VER = json.load(open(os.path.join(ROOT, "version.json"), encoding="utf-8"))["versionName"]
 EXE = os.environ.get("GRUM_CHROME", "/workspace/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome")
 
 
@@ -303,8 +305,8 @@ def main():
         page.wait_for_timeout(420)
         vtxt = page.evaluate("() => { const h = document.querySelector('#sheet .card h3'); return h ? h.textContent : ''; }")
         print("settings header:", vtxt)
-        if "1.0.8" not in vtxt:
-            fails.append("설정에 판 번호 1.0.8 이 없음: " + vtxt)
+        if EXPECT_VER not in vtxt:
+            fails.append("설정에 판 번호 " + EXPECT_VER + " 이 없음: " + vtxt)
         page.evaluate("() => document.getElementById('sheet').classList.add('hidden')")
         page.wait_for_timeout(200)
         page.screenshot(path=os.path.join(OUT, "grum107-home-412.png"))

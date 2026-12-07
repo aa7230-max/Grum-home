@@ -10,6 +10,7 @@
 - 스크린샷 → /workspace/downloads/grum108-ko-search-412.png
 """
 import http.server
+import json
 import os
 import socketserver
 import threading
@@ -20,6 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WWW = os.path.join(ROOT, "www")
 OUT = os.environ.get("GRUM_SHOT_DIR", "/workspace/downloads")
 PORT = int(os.environ.get("GRUM_TEST_PORT", "8798"))
+EXPECT_VER = json.load(open(os.path.join(ROOT, "version.json"), encoding="utf-8"))["versionName"]
 EXE = os.environ.get("GRUM_CHROME", "/workspace/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome")
 
 
@@ -59,8 +61,8 @@ def main():
         # 0) 판 번호
         ver = page.evaluate("() => window.GrumHome.GRUM_VERSION")
         print("version:", ver)
-        if ver != "1.0.8":
-            fails.append("판 번호가 1.0.8 이 아님: " + str(ver))
+        if ver != EXPECT_VER:
+            fails.append("판 번호가 " + EXPECT_VER + " 이 아님: " + str(ver))
 
         # 1) 서랍 검색: 한글 이름 → 영어 이름 앱
         page.evaluate("() => window.GrumHome.showView('drawer')")
@@ -194,8 +196,8 @@ def main():
         page.wait_for_timeout(380)
         vtxt = page.evaluate("() => { const h = document.querySelector('#sheet .card h3'); return h ? h.textContent : ''; }")
         print("settings header:", vtxt)
-        if "1.0.8" not in vtxt:
-            fails.append("설정에 판 번호 1.0.8 이 없음: " + vtxt)
+        if EXPECT_VER not in vtxt:
+            fails.append("설정에 판 번호 " + EXPECT_VER + " 이 없음: " + vtxt)
 
         print("errors after:", errors[:6])
         browser.close()

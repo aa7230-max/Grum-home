@@ -14,6 +14,11 @@
     --ink: #eaf6ff; --dim: #8fb0c7; --faint: #5f7c92;
     --cy: #79d8d2; --bl: #7c9fd6; --vi: #a294d4; --am: #d8c69c;
     --glass: rgba(15, 34, 54, .55); --line: rgba(99, 242, 226, .18);
+    /* 🎞 v1.0.9 묵직한 모션: 질량감 있는 감속 곡선 + 여유 있는 시간
+       (transform·opacity 만 움직여요 — filter/backdrop-filter·레이아웃은 건드리지 않아요) */
+    --ease-heavy: cubic-bezier(0.19, 1, 0.22, 1);
+    --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
+    --t-page: 480ms; --t-drawer: 440ms; --t-sheet: 360ms;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; overflow: hidden; overflow-x: hidden; background: #050b16; color: var(--ink);
@@ -44,6 +49,14 @@
     padding: calc(env(safe-area-inset-top, 0px) + 10px) 16px calc(env(safe-area-inset-bottom, 0px) + 8px); }
   .view.away { display: none; }
   #home.away, #drawer.away { display: none !important; }
+  /* 🪐 홈은 서랍이 올라오는 동안 살짝 뒤로 물러나요 (scale·translate 만 — GPU 합성) */
+  #home { transform-origin: 50% 28%; transition: transform var(--t-drawer) var(--ease-heavy); }
+  #home.dragging, #drawer.dragging, #dim.dragging { transition: none; }
+  #home.moving, #drawer.moving { will-change: transform; }
+  #dim.moving { will-change: opacity; }
+  /* 서랍 뒤 어둑함 — 색이 아니라 투명도만 바꿔요 */
+  #dim { position: fixed; inset: 0; z-index: 17; background: #03070d; opacity: 0; pointer-events: none;
+    transition: opacity var(--t-drawer) var(--ease-settle); }
   .view { max-width: 100vw; overflow-x: hidden; }
   .chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px;
     color: var(--dim); font-size: 12px; border: 1px solid transparent;
@@ -109,7 +122,7 @@
     position: relative; background: linear-gradient(150deg, rgba(99,242,226,.13), rgba(110,168,255,.09) 55%, rgba(15,34,54,.30));
     border: 1px solid rgba(150, 215, 245, .22);
     box-shadow: 0 5px 16px rgba(0,0,0,.34), inset 0 1px 0 rgba(255,255,255,.09), inset 0 0 14px rgba(120, 220, 255, .10);
-    transition: transform .13s ease, box-shadow .13s ease; }
+    transition: transform .22s var(--ease-heavy), box-shadow .28s var(--ease-settle); }
   .app .ic img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; -webkit-user-drag: none; }
   .app .ic .gl { font-size: 21px; color: #fff; text-shadow: 0 0 10px rgba(0,0,0,.4); }
   .app .ic::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
@@ -128,13 +141,13 @@
     border: 1px solid rgba(150,215,245,.24); box-shadow: 0 5px 16px rgba(0,0,0,.34), inset 0 1px 0 rgba(255,255,255,.10); }
   .app.folder .ic::after { display: none; }
   .app.folder .ic img { width: 100%; height: 100%; object-fit: contain; border-radius: 5px; pointer-events: none; -webkit-user-drag: none; }
-  .app:active .ic { transform: scale(.9); box-shadow: 0 0 0 2px rgba(99,242,226,.55), 0 0 24px rgba(99,242,226,.45); }
-  .app.opening .ic { animation: launch .38s ease-out; }
+  .app:active .ic { transform: scale(.94); box-shadow: 0 0 0 2px rgba(99,242,226,.55), 0 0 24px rgba(99,242,226,.45); }
+  .app.opening .ic { animation: launch .5s var(--ease-heavy); }
   /* "구름 대화는 이 아이콘으로" — 독의 구름 아이콘이 잠깐 반짝여요 */
   .app.askpulse .ic { animation: askpulse 1.15s ease-in-out 2; }
   @keyframes askpulse { 0%,100% { box-shadow: 0 0 0 0 rgba(99,242,226,0); }
     45% { box-shadow: 0 0 0 4px rgba(99,242,226,.55), 0 0 22px rgba(99,242,226,.6); transform: scale(1.06); } }
-  @keyframes launch { 0% { transform: scale(.9); } 60% { transform: scale(1.12); box-shadow: 0 0 30px rgba(99,242,226,.8); } 100% { transform: scale(1); } }
+  @keyframes launch { 0% { transform: scale(.93); } 55% { transform: scale(1.045); box-shadow: 0 0 26px rgba(99,242,226,.66); } 100% { transform: scale(1); } }
   .app .top { position: absolute; top: -3px; right: -3px; z-index: 2; font-size: 9px; padding: 1px 4px; border-radius: 999px;
     background: linear-gradient(140deg, var(--cy), #8fe6ff); color: #04231f; font-weight: 800; box-shadow: 0 0 10px rgba(99,242,226,.5); }
   .gh { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 12px;
@@ -143,10 +156,10 @@
   .gh em { font-style: normal; color: var(--cy); }
   .empty-note { grid-column: 1 / -1; color: var(--faint); font-size: 13px; text-align: center; padding: 26px 10px; line-height: 1.6; }
 
-  /* ── 누르는 맛: 살짝 눌렸다 스프링처럼 돌아오는 버튼 ── */
+  /* ── 누르는 맛: 통통 튀지 않고, 눌렸다가 묵직하게 돌아오는 버튼 ── */
   .dhead .btn2, #cats button, #orbrecent button, #orbedit, #dock .app, .app, .psheet .pa, #orbpop .hub, #ringbtn {
-    transition: transform .17s cubic-bezier(.2,1.6,.4,1), box-shadow .2s ease, background .2s ease, filter .2s ease; }
-  .dhead .btn2:active, #cats button:active, #orbrecent button:active, #orbedit:active, #dock .app:active, .app:active, .psheet .pa:active { transform: scale(.92); }
+    transition: transform .26s var(--ease-heavy), box-shadow .26s var(--ease-settle), background .26s var(--ease-settle); }
+  .dhead .btn2:active, #cats button:active, #orbrecent button:active, #orbedit:active, #dock .app:active, .app:active, .psheet .pa:active { transform: scale(.955); }
   .rip { position: absolute; pointer-events: none; border-radius: 50%; transform: translate(-50%, -50%) scale(.18); opacity: .9;
     background: radial-gradient(circle, rgba(196,255,250,.5), rgba(134,198,255,.2) 54%, rgba(170,150,250,0) 72%);
     animation: rip .55s cubic-bezier(.2,.7,.3,1) forwards; }
@@ -155,8 +168,8 @@
   /* ── 홈 아래: 쪽 점 · 독 ── */
   #home .dots { display: flex; gap: 6px; justify-content: center; padding: 4px 0 6px; }
   #dots .dot { width: 6px; height: 6px; padding: 0; border-radius: 50%; background: rgba(190, 225, 245, .28);
-    transition: width .2s ease, background .2s ease, box-shadow .2s ease; }
-  #dots .dot.on { background: var(--cy); box-shadow: 0 0 8px var(--cy); width: 16px; border-radius: 3px; }
+    transition: transform .3s var(--ease-heavy), background .26s var(--ease-settle), box-shadow .26s var(--ease-settle); }
+  #dots .dot.on { background: var(--cy); box-shadow: 0 0 8px var(--cy); transform: scaleX(2.6); }
   /* 구름에게 말 걸기 카드 (홈 가운데 빈자리) */
   #voicecard { margin: 2px 2px auto; display: flex; align-items: center; gap: 11px; padding: 10px 12px 10px 9px;
     border-radius: 22px; border: 1px solid transparent;
@@ -200,8 +213,14 @@
     border: 1px dashed rgba(99,242,226,.30); animation: spin 14s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
 
-  /* ── 앱 서랍 ── */
-  #drawer { padding-top: calc(env(safe-area-inset-top, 0px) + 8px); }
+  /* ── 앱 서랍: 홈 위로 묵직하게 올라오는 시트 ──
+     display 대신 transform 으로만 올리고 내려요 (레이아웃·리페인트 없이 GPU 합성만).
+     손가락을 따라올 때는 .dragging (트랜지션 끔), 손을 떼면 CSS 감속 곡선으로 안착해요. */
+  #drawer { position: fixed; inset: 0; z-index: 18; display: flex; flex-direction: column;
+    padding: calc(env(safe-area-inset-top, 0px) + 8px) 16px calc(env(safe-area-inset-bottom, 0px) + 8px);
+    background: linear-gradient(180deg, #071624 0%, #06111f 46%, #040a13 100%);
+    box-shadow: 0 -28px 64px rgba(0,0,0,.58), inset 0 1px 0 rgba(150,220,250,.10);
+    transform: translate3d(0, 100%, 0); transition: transform var(--t-drawer) var(--ease-heavy); }
   .dhead { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .dhead .searchwrap { flex: 1 1 auto; min-width: 0; margin: 0; padding: 8px 12px; }
   .dhead .btn2 { flex: none; padding: 8px 11px; border-radius: 999px; font-size: 11.5px; color: var(--dim);
@@ -274,6 +293,7 @@
   /* ── 넓은 화면(펼친 Z 폴드·태블릿): 접었을 때와 같은 한 화면을 넓게 써요 ── */
   @media (min-width: 600px) {
     .view { padding-left: 26px; padding-right: 26px; }
+    #drawer { padding-left: 26px; padding-right: 26px; }
     #home #top { max-width: none; }
     #drawer #allgrid { grid-template-columns: repeat(6, 1fr); gap: 16px 10px; }
     #drawer .dhead { max-width: 460px; }
@@ -285,8 +305,8 @@
     backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); animation: fade .18s ease; }
   @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
   #ring .dial { position: relative; width: min(80vw, 312px); height: min(80vw, 312px); border-radius: 50%;
-    animation: ringin .26s cubic-bezier(.2,1.3,.4,1); }
-  @keyframes ringin { from { transform: scale(.82) rotate(-8deg); opacity: 0; } to { transform: none; opacity: 1; } }
+    animation: ringin .36s var(--ease-heavy); }
+  @keyframes ringin { from { transform: scale(.9) rotate(-4deg); opacity: 0; } to { transform: none; opacity: 1; } }
   #ring .dial::before, #ring .dial::after { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; }
   #ring .dial::before { border: 1px solid rgba(99,242,226,.35); box-shadow: 0 0 30px rgba(99,242,226,.22), inset 0 0 40px rgba(99,242,226,.08); }
   #ring .dial::after { inset: 16%; border: 1px dashed rgba(110,168,255,.28); animation: spin 18s linear infinite; }
@@ -299,10 +319,10 @@
     display: grid; place-items: center; font-size: 20px; color: #eafcff;
     background: radial-gradient(circle at 35% 30%, rgba(99,242,226,.26), rgba(16,40,70,.92));
     border: 1px solid rgba(99,242,226,.4); box-shadow: 0 0 18px rgba(99,242,226,.22), inset 0 1px 0 rgba(255,255,255,.08);
-    transition: transform .12s ease, box-shadow .12s ease, background .12s ease; }
+    transition: transform .2s var(--ease-heavy), box-shadow .24s var(--ease-settle), background .24s var(--ease-settle); }
   #ring .node span { position: absolute; bottom: -17px; font-size: 10px; color: #bfe3f5; white-space: nowrap; letter-spacing: .02em;
     text-shadow: 0 0 8px rgba(2,8,18,.9); }
-  #ring .node:active, #ring .node.hot { transform: scale(1.12); background: radial-gradient(circle at 35% 30%, rgba(99,242,226,.55), rgba(30,70,110,.95));
+  #ring .node:active, #ring .node.hot { transform: scale(1.06); background: radial-gradient(circle at 35% 30%, rgba(99,242,226,.55), rgba(30,70,110,.95));
     box-shadow: 0 0 28px rgba(99,242,226,.6); }
 
   /* ── 설정 시트 ── */
@@ -311,8 +331,8 @@
   #sheet .card { position: relative; width: 100%; max-height: 82vh; overflow-y: auto; border-radius: 24px 24px 0 0;
     background: linear-gradient(180deg, #0e2036, #081525); border-top: 1px solid var(--line);
     box-shadow: 0 -20px 60px rgba(0,0,0,.5); padding: 18px 18px calc(env(safe-area-inset-bottom, 0px) + 18px);
-    animation: sheetin .22s ease; }
-  @keyframes sheetin { from { transform: translateY(30px); opacity: .4; } to { transform: none; opacity: 1; } }
+    animation: sheetin var(--t-sheet) var(--ease-heavy); }
+  @keyframes sheetin { from { transform: translate3d(0, 46px, 0); opacity: .45; } to { transform: none; opacity: 1; } }
   #sheet h3 { margin: 2px 0 14px; font-size: 16px; font-weight: 600; letter-spacing: .01em; }
   #sheet .row { display: flex; align-items: center; gap: 10px; padding: 11px 2px; border-top: 1px solid rgba(150,200,230,.10); font-size: 13.5px; }
   #sheet .row:first-of-type { border-top: 0; }
@@ -331,7 +351,7 @@
     z-index: 60; max-width: 86vw; padding: 10px 16px; border-radius: 16px; font-size: 13.5px; line-height: 1.45;
     background: rgba(10, 26, 44, .94); border: 1px solid rgba(99,242,226,.35); color: #dff6ff;
     box-shadow: 0 10px 30px rgba(0,0,0,.5), 0 0 20px rgba(99,242,226,.15); opacity: 0; pointer-events: none;
-    transition: opacity .18s ease, transform .18s ease; text-align: center; }
+    transition: opacity .26s var(--ease-settle), transform .26s var(--ease-heavy); text-align: center; }
   #toast.on { opacity: 1; transform: translate(-50%, 0); }
 
   /* ── 별똥별 · 운석 효과 캔버스 (터치를 가로막지 않아요) ── */
@@ -359,10 +379,10 @@
                 0 12px 26px rgba(0,0,0,.42), 0 2px 7px rgba(0,0,0,.32), 0 0 22px rgba(121,216,210,.08); }
   #orbrecent.hidden { display: none; }
   #orbrecent button { width: 36px; height: 36px; padding: 0; border: 0; border-radius: 12px; background: transparent;
-    display: grid; place-items: center; transition: transform .16s ease; }
+    display: grid; place-items: center; transition: transform .2s var(--ease-heavy); }
   #orbrecent button img { width: 36px; height: 36px; border-radius: 11px; display: block; }
-  #orbrecent button:active { transform: scale(.9); }
-  #orbrecent button.opening { transform: scale(.72); opacity: .45; }
+  #orbrecent button:active { transform: scale(.94); }
+  #orbrecent button.opening { transform: scale(.78); opacity: .45; }
 
   /* 궤도 앱 고르기 단추 — 왼쪽 상단, 🪐 옆에 작게 */
   #orbedit { position: static; flex: none; display: grid; place-items: center;
@@ -378,7 +398,7 @@
   .psheet .card { position: relative; width: 100%; max-height: 86vh; display: flex; flex-direction: column; border-radius: 26px 26px 0 0;
     background: linear-gradient(180deg, #12263c, #0a1626 55%, #071120); border-top: 1px solid rgba(198,238,255,.20);
     box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 -26px 70px rgba(0,0,0,.62), 0 -6px 18px rgba(0,0,0,.4);
-    padding: 16px 16px calc(env(safe-area-inset-bottom, 0px) + 14px); animation: sheetin .22s ease; }
+    padding: 16px 16px calc(env(safe-area-inset-bottom, 0px) + 14px); animation: sheetin var(--t-sheet) var(--ease-heavy); }
   .psheet .card h3 { margin: 2px 0 5px; font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
   .psheet .card h3 b { font-size: 12px; color: var(--cy); font-weight: 700; padding: 3px 9px; border-radius: 999px;
     background: rgba(99,242,226,.14); border: 1px solid rgba(99,242,226,.34); }
@@ -420,8 +440,8 @@
   #moonmenu .card { position: relative; width: min(86vw, 300px); border-radius: 26px; padding: 20px 18px 14px; text-align: center;
     background: linear-gradient(180deg, #14293f, #0a1727 60%, #07111d); border: 1px solid rgba(150,232,255,.24);
     box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 26px 60px rgba(0,0,0,.62), 0 0 34px rgba(99,242,226,.10);
-    animation: moonin .2s cubic-bezier(.2,1.3,.4,1); }
-  @keyframes moonin { from { transform: scale(.88); opacity: 0; } to { transform: none; opacity: 1; } }
+    animation: moonin .3s var(--ease-heavy); }
+  @keyframes moonin { from { transform: scale(.93); opacity: 0; } to { transform: none; opacity: 1; } }
   #moonmenu .big { width: 76px; height: 76px; margin: 2px auto 10px; border-radius: 24px; display: grid; place-items: center;
     background: radial-gradient(circle at 34% 28%, rgba(99,242,226,.22), rgba(10,24,40,.6)); border: 1px solid rgba(121,216,210,.34);
     box-shadow: 0 0 26px rgba(99,242,226,.22), inset 0 1px 0 rgba(255,255,255,.14); }
@@ -440,8 +460,8 @@
   #orbpop { position: fixed; inset: 0; z-index: 54; }
   #orbpop .veil { position: absolute; inset: 0; background: radial-gradient(circle at 50% 50%, rgba(4,12,24,.40), rgba(2,6,14,.76));
     backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); animation: fade .18s ease; }
-  #orbpop .cluster { position: absolute; width: 0; height: 0; animation: popin .2s cubic-bezier(.2,1.5,.4,1); }
-  @keyframes popin { from { transform: scale(.55); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  #orbpop .cluster { position: absolute; width: 0; height: 0; animation: popin .3s var(--ease-heavy); }
+  @keyframes popin { from { transform: scale(.72); opacity: 0; } to { transform: scale(1); opacity: 1; } }
   #orbpop .hub { position: absolute; left: 0; top: 0; width: 72px; height: 72px; margin: -36px 0 0 -36px; padding: 0;
     border-radius: 50%; display: grid; place-items: center; border: 1px solid rgba(99,242,226,.55);
     background: radial-gradient(circle at 34% 28%, rgba(99,242,226,.42), rgba(26,58,88,.92) 58%, rgba(8,20,34,.96));
@@ -452,8 +472,8 @@
   #orbpop .moon { position: absolute; width: 56px; height: 56px; padding: 0; border-radius: 50%;
     transform: translate(-50%, -50%); display: grid; place-items: center; border: 1px solid rgba(150,220,250,.40);
     background: radial-gradient(circle at 34% 28%, rgba(150,230,255,.24), rgba(12,30,50,.94) 64%);
-    box-shadow: 0 0 18px rgba(99,242,226,.20); animation: moonin .26s cubic-bezier(.2,1.5,.4,1) backwards; }
-  @keyframes moonin { from { opacity: 0; transform: translate(-50%, -50%) scale(.4); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+    box-shadow: 0 0 18px rgba(99,242,226,.20); animation: moonin .34s var(--ease-heavy) backwards; }
+  @keyframes moonin { from { opacity: 0; transform: translate(-50%, -50%) scale(.55); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
   #orbpop .moon img { width: 44px; height: 44px; border-radius: 50%; display: block; }
   #orbpop .moon span { position: absolute; top: 60px; left: 50%; transform: translateX(-50%); max-width: 76px;
     font-size: 10px; color: #d6eefc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 0 8px #000; }
@@ -465,14 +485,18 @@
   /* ───────── 🪐 순환 멀티 홈 페이지 ───────── */
   #stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; touch-action: none; perspective: 1400px; perspective-origin: 50% 46%; }
   #pager { display: flex; height: 100%; width: 100%; will-change: transform; transform-style: preserve-3d; }
-  /* 🛝 부드럽고 고급스러운 슬라이드: 살짝 튀어오르는 탄성 곡선 + 원근(뒤로 물러나며 흐려지는) 효과 */
-  #pager.snap { transition: transform .46s cubic-bezier(.16,.9,.22,1.03); }
+  /* 🛝 묵직한 슬라이드: 튀는 탄성 대신 질량감 있는 감속 곡선 + 원근 깊이
+     (filter 는 쓰지 않아요 — 매 프레임 다시 그리면 끊겨요. transform·opacity 만) */
+  #pager.snap { transition: transform var(--t-page) var(--ease-heavy); }
   .page { flex: 0 0 100%; width: 100%; height: 100%; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative;
-    transition: transform .46s cubic-bezier(.16,.9,.22,1.03), opacity .4s ease, filter .4s ease;
-    transform: scale(.955) translateZ(-70px); opacity: .38; filter: saturate(.72) brightness(.86);
+    transition: transform var(--t-page) var(--ease-heavy), opacity .44s var(--ease-settle);
+    transform: scale(.968) translate3d(0, 0, -56px); opacity: .46;
     will-change: transform, opacity; backface-visibility: hidden; }
-  .page.cur { transform: scale(1) translateZ(0); opacity: 1; filter: none; }
-  @media (prefers-reduced-motion: reduce) { #pager.snap, .page { transition-duration: .12s; } }
+  .page.cur { transform: none; opacity: 1; }
+  @media (prefers-reduced-motion: reduce) {
+    #pager.snap, .page, #home, #drawer, #dim { transition-duration: .01s !important; transition-delay: 0s !important; }
+    .app.opening .ic { animation-duration: .01s; }
+  }
   .pgrid { flex: 1 1 auto; min-height: 0; display: grid; gap: 7px 3px; padding: 5px 2px 2px;
     grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
     grid-template-rows: repeat(var(--rows, 5), minmax(0, 1fr)); }
@@ -679,6 +703,7 @@
 </main>
 
 <!-- ─────────── 앱 서랍 (모든 앱) ─────────── -->
+<div id="dim" aria-hidden="true"></div>
 <section id="drawer" class="view away">
   <div class="dhead">
     <div class="searchwrap">
