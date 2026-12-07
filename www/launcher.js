@@ -26,7 +26,7 @@
   try { UP = isNative ? plug('GrumUpdate') : null; } catch (e) { console.error('[구름 홈] GrumUpdate 연결 실패', e); }
 
   /* ── 버전 (설정·업데이트 표시에 써요) ── */
-  const GRUM_VERSION = '1.0.6';
+  const GRUM_VERSION = '1.0.7';
 
   const S = {
     apps: [], byPkg: new Map(), use: {}, pin: [], dockPin: [], q: '', cat: '',
@@ -174,8 +174,19 @@
       ['정부24', 'app'], ['교보문고', 'app'], ['CapCut', 'video'], ['Canva', 'app'], ['Photoroom', 'app'],
       ['크롬', 'browser'], ['삼성 인터넷', 'browser'], ['지메일', 'mail'], ['캘린더', 'calendar'], ['시계', 'clock'],
       ['계산기', 'calc'], ['설정', 'settings'], ['리마인더', 'app'], ['보안 폴더', 'app'], ['날씨알림', 'app'],
-      ['수면 트래커', 'app'], ['bhc 치킨', 'app'], ['U+one', 'app'], ['플레이스토어', 'store']];
-    return names.map(([label, kind], i) => ({ pkg: 'demo.' + i + '.' + kind, label, kind, act: '', sys: false, demo: true }));
+      ['수면 트래커', 'app'], ['bhc 치킨', 'app'], ['U+one', 'app'], ['플레이스토어', 'store'], ['구름 홈', 'app']];
+    // 🆕 최신 다운 앱 확인용: 폰에 원래 깔려 있던 앱은 sys 로 두고, 새로 깐 앱에만 최근 시각을 줘요.
+    // (진짜 폰에서는 이 시각을 PackageManager 의 firstInstallTime·lastUpdateTime 에서 읽어요)
+    const now = Date.now(), DAY = 864e5;
+    const SYS = new Set(['전화', '메시지', '카메라', '갤러리', '크롬', '삼성 인터넷', '지메일', '캘린더', '시계', '계산기', '설정', '플레이스토어', '리마인더', '보안 폴더']);
+    const FRESH = { 'Canva': 1, '정부24': 2, 'Photoroom': 3, '구름 홈': 4, '다산패스': 5, 'CapCut': 6,
+      '모바일티머니': 9, 'ChatGPT': 12, '당근': 16, '디지털온누리': 20, '수면 트래커': 24 };   // '며칠 전에 깔았나'
+    return names.map(([label, kind], i) => ({
+      pkg: 'demo.' + i + '.' + kind, label, kind, act: '', sys: SYS.has(label), demo: true,
+      self: label === '구름 홈',
+      installedAt: FRESH[label] ? now - FRESH[label] * DAY : now - (60 + i * 9) * DAY,
+      updatedAt: FRESH[label] ? now - FRESH[label] * DAY : now - (30 + i * 7) * DAY
+    }));
   }
   /* 그림은 launcher-icons.js 가 실제 앱과 같은 색·심볼로 그려요 (emoji 없이 → 어떤 기기에서도 똑같이) */
   const ICONLIB = window.GrumIcons;
@@ -324,7 +335,7 @@
     }
   }
   function saveList() {
-    store.set(K.apps, { at: Date.now(), v: 2, list: S.apps.map(a => ({ pkg: a.pkg, label: a.label, kind: a.kind, act: a.act, sys: a.sys })) });
+    store.set(K.apps, { at: Date.now(), v: 2, list: S.apps.map(a => ({ pkg: a.pkg, label: a.label, kind: a.kind, act: a.act, sys: a.sys, self: a.self, installedAt: a.installedAt, updatedAt: a.updatedAt })) });
   }
   async function loadApps(force) {
     const cached = store.get(K.apps, null);
@@ -332,7 +343,9 @@
     if (good && !force) {
       applyApps(cached.list, true);
       hydrateIcons();
-      if (Date.now() - (cached.at || 0) > 6 * 3600e3) refreshList(true);
+      // 예전 판이 기억해 둔 목록에는 설치 시각이 없어요 → 🆕 최신 다운 앱을 채우려고 한 번 새로 읽어요
+      const noTime = !cached.list.some(a => a.installedAt || a.updatedAt);
+      if (noTime || Date.now() - (cached.at || 0) > 6 * 3600e3) refreshList(true);
       return;
     }
     const list = await fetchList();
@@ -362,6 +375,56 @@
     try { await streamIcons(true); } catch (e) { }
     if (list) toast('앱 ' + list.length + '개를 새로 읽었어요');
     else toast('앱 목록을 읽지 못했어요: ' + lastAppsErr, 3600);
+  }
+  /* ── 🗑️ 앱 제거 (안드로이드 삭제 확인 창) ──
+     런처는 대신 지우지 않아요. 폰이 띄우는 '이 앱을 삭제할까요?' 창에서 주인이 누르면 지워지고,
+     돌아왔을 때 목록을 새로 읽어 서랍에서 사라지게 해요. 취소했으면 그대로 두고 알려 줘요. */
+  let uninstalling = '';                     // 지운다고 열어 둔 패키지
+  function uninstallApp(a) {
+    if (!a || a.built || a.self || String(a.pkg || '').indexOf('grum://') === 0) return;
+    if (a.sys) return toast('폰에 원래 깔린 기본 앱은 지울 수 없어요');
+    if (!L || !L.uninstallApp) return toast('폰 앱에서만 지울 수 있어요');
+    uninstalling = a.pkg;
+    try {
+      Promise.resolve(L.uninstallApp({ pkg: a.pkg })).catch(err => {
+        uninstalling = '';
+        toast('삭제 화면을 열지 못했어요' + (err && err.code === 'self' ? ' (구름 홈은 폰 설정에서 지워 주세요)' : ''));
+      });
+    } catch (e) { uninstalling = ''; toast('삭제 화면을 열지 못했어요'); }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || !uninstalling) return;
+    const pkg = uninstalling; uninstalling = '';
+    // 삭제 창을 마치고 런처로 돌아왔어요 — 목록을 다시 읽어 진짜 지워졌는지 확인해요
+    setTimeout(async () => {
+      try { await refreshList(true); } catch (e) { }
+      const still = S.apps.some(x => x.pkg === pkg);
+      if (!still) forgetApp(pkg);
+      toast(still ? '그대로 있어요 (삭제를 취소했어요)' : '앱을 지웠어요');
+      if (S.view === 'drawer') { renderCats(); renderAll(); }
+    }, 700);
+  });
+  /* 지운 앱의 흔적 정리: 홈 배치(모음 포함)·하단 독·궤도에서 빼요.
+     남겨 두면 보이지 않는 칸이 자리를 차지해요. */
+  function forgetApp(pkg) {
+    let touched = false;
+    const maps = [S.layout && S.layout.map];
+    for (const k in (S.layouts || {})) maps.push((S.layouts[k] || {}).map);
+    for (const map of maps) {
+      if (!map) continue;
+      for (const p in map) {
+        const list = map[p] || [];
+        for (let i = list.length - 1; i >= 0; i--) {
+          const e = list[i];
+          if (e.t === 'app' && e.pkg === pkg) { list.splice(i, 1); touched = true; }
+          else if (e.t === 'folder' && (e.apps || []).indexOf(pkg) >= 0) { e.apps = e.apps.filter(x => x !== pkg); touched = true; }
+        }
+      }
+    }
+    if (touched && S.layout && S.layout.map) saveLayout();
+    if (Array.isArray(S.dockPin) && S.dockPin.indexOf(pkg) >= 0) { S.dockPin = S.dockPin.filter(x => x !== pkg); store.set(K.dock, S.dockPin); }
+    if (Array.isArray(S.orb) && S.orb.indexOf(pkg) >= 0) { S.orb = S.orb.filter(x => x !== pkg); store.set(K.orb, S.orb); }
+    try { renderHome(); renderDock(); ensureOrb(); buildOrbit(); } catch (e) { }
   }
   function applyApps(list, cached) {
     S.booting = false;                       // 이제 진짜 앱 목록이에요
@@ -450,7 +513,7 @@
     for (const grp of ORB_DEFAULT) { for (const p of grp) { const a = appOf(p); if (a) { add(a); break; } } }
     // 패키지 이름이 다른 폰·미리보기에서는 이름으로 한 번 더 찾아요 (전화·카톡·유튜브·지도·설정)
     const NAMES = ['구름', '전화', '메시지', '카메라', '크롬', '카카오톡', '유튜브', '지도', '설정'];
-    const pool = S.apps.concat(BUILT);
+    const pool = BUILT.concat(S.apps);   // 내장 '구름'(대화창)이 '구름 홈'(이 런처 자신)보다 먼저 잡히게
     const picked = () => out.map(p => appOf(p)).filter(Boolean);
     for (const nm of NAMES) {
       if (out.length >= ORB_COUNT) break;
@@ -958,6 +1021,84 @@
   }
 
   /* ── 모든 앱 (격자 · 분류 묶음) ── */
+  /* 🆕 최신 다운 앱: 최근에 깔거나 업데이트한 순서로 보여 줘요 (시스템 기본 앱은 빼고).
+     S.cat 에 이 값을 담아 두면 분류 대신 '최신순' 목록이 돼요. */
+  const RECENT_CAT = '@recent';
+  const RECENT_MAX = 30;
+  function recencyOf(a) { return Math.max(Number(a && a.installedAt) || 0, Number(a && a.updatedAt) || 0); }
+  function recentApps() {
+    const pool = S.apps.filter(a => !a.sys && String(a.pkg || '').indexOf('grum://') !== 0);
+    const known = pool.filter(a => recencyOf(a) > 0)
+      .sort((a, b) => recencyOf(b) - recencyOf(a) || labelOf(a).localeCompare(labelOf(b)));
+    // 아직 설치 시각을 모르는 앱(예전에 기억해 둔 목록)은 뒤에 이름순으로 붙여요 — 빈 화면이 되지 않게
+    const unknown = pool.filter(a => !(recencyOf(a) > 0))
+      .sort((a, b) => labelOf(a).localeCompare(labelOf(b)));
+    return known.slice(0, RECENT_MAX).concat(unknown.slice(0, Math.max(0, RECENT_MAX - known.length)));
+  }
+  /* ── ⚙️ 시스템 설정 바로가기 (서랍 검색 연관 검색) ──
+     검색창에 '보안'·'와이파이'·'자동차단'처럼 폰 설정 낱말을 넣으면
+     앱 목록 위에 그 설정 화면 칩이 같이 떠요. 누르면 폰 설정이 바로 열려요. */
+  const SETTINGS_LINKS = [
+    { act: 'security', label: '보안 및 개인정보 보호', icon: '🔒', keys: ['보안', '보안및개인정보', '자동차단', '자동차단설정', '차단', '잠금', '개인정보', 'security'] },
+    { act: 'unknown_apps', label: '알 수 없는 앱 설치 허용', icon: '📦', keys: ['출처', '알수없는앱', '알수없음', '외부앱', '설치허용', '설치', 'unknown', 'sideload', 'apk'] },
+    { act: 'wifi', label: 'Wi-Fi', icon: '📶', keys: ['와이파이', '와이파이설정', 'wifi', '무선', '공유기'] },
+    { act: 'bluetooth', label: '블루투스', icon: '🔵', keys: ['블루투스', 'bluetooth', 'bt', '이어폰', '기기연결'] },
+    { act: 'accessibility', label: '접근성', icon: '✋', keys: ['접근성', 'accessibility', '손으로', '손조작', '시뮬레이션'] },
+    { act: 'home', label: '홈 앱', icon: '🏠', keys: ['홈', '홈앱', '기본홈', '런처', 'home', 'launcher'] },
+    { act: 'default_apps', label: '기본 앱', icon: '📌', keys: ['기본앱', '기본', 'default', '기본브라우저'] },
+    { act: 'display', label: '화면', icon: '🖥️', keys: ['화면', '밝기', '글자크기', 'display', '다크모드'] },
+    { act: 'sound', label: '소리·진동', icon: '🔊', keys: ['소리', '볼륨', '진동', '무음', 'sound', 'volume'] },
+    { act: 'notification', label: '알림', icon: '🔔', keys: ['알림', 'notification', '방해금지'] },
+    { act: 'battery', label: '배터리 절전', icon: '🔋', keys: ['배터리', '절전', 'battery', '오래가기'] },
+    { act: 'battery_opt', label: '배터리 최적화 제외', icon: '🔌', keys: ['배터리최적화', '최적화', '백그라운드', 'batteryoptimization'] },
+    { act: 'location', label: '위치', icon: '📍', keys: ['위치', 'location', 'gps', '지도권한'] },
+    { act: 'apps', label: '앱 관리', icon: '📱', keys: ['앱', '앱관리', '앱정보', '어플', 'apps'] },
+    { act: 'storage', label: '저장공간', icon: '💾', keys: ['저장공간', '저장소', '용량', '메모리', 'storage'] },
+    { act: 'overlay', label: '다른 앱 위에 표시', icon: '🪟', keys: ['다른앱위에', '오버레이', 'overlay', '위에표시'] },
+    { act: 'settings', label: '폰 설정', icon: '⚙️', keys: ['설정', 'settings', '환경설정'] }
+  ];
+  function settingsHits() {
+    const q = norm(S.q);
+    if (!q) return [];
+    const scored = [];
+    for (const s of SETTINGS_LINKS) {
+      let best = 0;
+      for (const k of s.keys) {
+        const nk = norm(k);
+        if (!nk) continue;
+        const sc = nk === q ? 3 : (nk.indexOf(q) === 0 || q.indexOf(nk) === 0) ? 2 :
+          (nk.includes(q) || q.includes(nk)) ? 1 : 0;
+        if (sc > best) best = sc;
+      }
+      if (best > 0) scored.push({ s, best });
+    }
+    scored.sort((a, b) => b.best - a.best);
+    return scored.slice(0, 4).map(x => x.s);
+  }
+  function openSetting(act) {
+    if (!L || !L.openSystemSetting) return toast('폰 앱에서만 설정을 열 수 있어요');
+    try {
+      Promise.resolve(L.openSystemSetting({ action: act, pkg: 'com.seacat.grumhome' }))
+        .catch(() => toast('설정 화면을 열지 못했어요'));
+    } catch (e) { toast('설정 화면을 열지 못했어요'); }
+  }
+  function renderSetChips(box) {
+    const hits = settingsHits();
+    if (!hits.length) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'setchips';
+    const em = document.createElement('em');
+    em.textContent = '⚙️ 시스템 설정';
+    wrap.appendChild(em);
+    hits.forEach(s => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = s.icon + ' ' + s.label;
+      b.onclick = () => openSetting(s.act);
+      wrap.appendChild(b);
+    });
+    box.appendChild(wrap);
+  }
   function cats() {
     const kinds = new Set(S.apps.map(a => a.kind));
     const order = ['phone', 'sms', 'camera', 'browser', 'video', 'music', 'gallery', 'mail', 'map', 'calendar', 'clock', 'calc', 'store', 'settings', 'app'];
@@ -973,21 +1114,37 @@
     };
     mk('', '전체');
     for (const k of cats()) mk(k, KIND_NAME[k] || k);
+    // 🆕 최신 다운 앱은 맨 앞에 (분류 줄을 밀어도 늘 보이게). 한 번 더 누르면 전체로 돌아가요
+    const rb = document.createElement('button');
+    rb.textContent = '🆕 최신 다운 앱';
+    rb.className = 'recent' + (S.cat === RECENT_CAT ? ' on' : '');
+    rb.onclick = () => { S.cat = S.cat === RECENT_CAT ? '' : RECENT_CAT; S.q = ''; $('q2').value = ''; renderCats(); renderAll(); };
+    box.insertBefore(rb, box.firstChild);
   }
   function filtered() {
     const q = norm(S.q);
     let rows = S.apps.slice().sort((a, b) => (S.use[b.pkg] || 0) - (S.use[a.pkg] || 0) || labelOf(a).localeCompare(labelOf(b)));
-    if (S.cat) rows = rows.filter(a => a.kind === S.cat);
+    if (S.cat === RECENT_CAT) rows = recentApps();
+    else if (S.cat) rows = rows.filter(a => a.kind === S.cat);
     if (q) rows = rows.filter(a => norm(a.label).includes(q) || norm(a.pkg).includes(q));
     return rows;
   }
   function renderAll() {
     const box = $('allgrid'); if (!box) return;
     box.innerHTML = '';
+    const rc = S.cat === RECENT_CAT;
     let rows = filtered();
-    $('appcount').textContent = rows.length + '개 앱' + (S.cat ? ' · ' + (KIND_NAME[S.cat] || '') : '');
-    if (!rows.length) { box.innerHTML = '<div class="empty-note">맞는 앱이 없어요.<br>이름을 줄여 보거나 ⚙ 에서 목록을 새로고침해 주세요.</div>'; return; }
-    const grouped = !S.q && !S.cat && window.innerWidth < 600;
+    $('appcount').textContent = rows.length + '개 앱' + (rc ? ' · 최신 다운 순' : (S.cat ? ' · ' + (KIND_NAME[S.cat] || '') : ''));
+    if ($('wrapnote')) $('wrapnote').textContent = rc ? '최근에 깔거나 업데이트한 순서예요 (기본 앱 빼고)' : '길게 눌러 홈 페이지로 끌어다 놓기';
+    if (S.q) renderSetChips(box);          // ⚙️ 검색 낱말에 맞는 폰 설정 바로가기
+    if (!rows.length) {
+      const note = document.createElement('div');
+      note.className = 'empty-note';
+      note.innerHTML = rc ? '최근에 깔거나 업데이트한 앱이 없어요.<br>⚙️ 에서 앱 목록을 새로고침해 보세요.' : '맞는 앱이 없어요.<br>이름을 줄여 보거나 ⚙️ 에서 목록을 새로고침해 주세요.';
+      box.appendChild(note);
+      return;
+    }
+    const grouped = !S.q && !rc && !S.cat && window.innerWidth < 600;
     // 모아 보기: 같은 분류를 한 덩어리로 모아요 (앱 → 음악 → 사진 … 순서)
     if (grouped) {
       const order = ['phone', 'sms', 'camera', 'browser', 'video', 'music', 'gallery', 'mail', 'map', 'calendar', 'clock', 'calc', 'store', 'settings', 'app'];
@@ -1941,12 +2098,8 @@
     DR.sx = DR.x = pt.x; DR.sy = DR.y = pt.y;
     DR.moved = 0; DR.t0 = pt.t || Date.now(); DR.hot = null; DR.lifted = false;
     mkGhost(item);
-    if (from.from === 'drawer') {
-      // 길게 누른 그 순간 서랍을 걷고 홈 격자를 보여 줘요 (그 위로 끌어다 놓으면 돼요)
-      DR.lifted = true;
-      showView('home');
-      setPage(Math.max(1, Math.min(S.pages, S.page || 1)), true);
-    }
+    // 서랍에서는 손가락이 실제로 움직였을 때(drMove) 서랍을 걷어요.
+    // 그래야 '움직이지 않고 길게' 누른 것이 🗑️ 제거하기 메뉴로 이어질 수 있어요.
     const g = pageGrid(from.from === 'drawer' ? P.i : from.page);
     if (g) g.classList.add('dropping');
     try { if (window.Native && Native.haptic) Native.haptic(1); } catch (e) { }
@@ -1995,6 +2148,13 @@
     const targetEl = el && el.closest && el.closest('.app.onhome, .app.folder');
     const cell = el && el.closest && el.closest('.cell');
     // 길게 눌렀다 그대로 뗀 경우: 끌지 않았으면 메뉴를 열어요
+    if (from.from === 'drawer' && moved <= 14) {
+      // 서랍: 앱을 길게 눌렀다 가만히 두면 🗑️ 제거하기·앱 정보 같은 메뉴가 떠요
+      const a = appOf(item.pkg);
+      if (S.view !== 'drawer') showView('drawer');
+      if (a) appMenu(a, DR.el, { drawer: true });
+      return;
+    }
     if (moved < 10) {
       if (from.from === 'drawer') { showView('drawer'); return; }
       if (from.from === 'grid') {
@@ -5604,6 +5764,12 @@
       }));
     }
     if (L && L.appInfo && !a.built) box.appendChild(mk('앱 정보', () => L.appInfo({ pkg: a.pkg }).catch(() => { })));
+    // 🗑️ 제거하기 — 안드로이드 삭제 확인 창이 떠요 (기본 앱·런처 자신·내장 바로가기는 빼요)
+    if (!a.built && !a.sys && !a.self && a.pkg !== 'com.seacat.grumhome' && String(a.pkg || '').indexOf('grum://') !== 0) {
+      const del = mk('🗑️ 제거하기', () => uninstallApp(a));
+      del.style.cssText += ';color:#ffd9d9;background:rgba(255,110,110,.16);border-color:rgba(255,130,130,.42)';
+      box.appendChild(del);
+    }
     // 궤도(공전)는 고른 앱만 — 여기서 바로 넣고 빼요
     const inOrb = (S.orb || []).includes(a.pkg);
     box.appendChild(mk(inOrb ? '궤도에서 빼기' : '궤도에 올리기 (' + orbPicks().length + '/' + ORB_COUNT + ')', () => {

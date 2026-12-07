@@ -214,12 +214,30 @@
   #cats button { flex: none; padding: 5px 10px; border-radius: 999px; font-size: 11px; color: var(--dim);
     background: rgba(90,140,180,.12); border: 1px solid rgba(150,200,230,.14); }
   #cats button.on { color: #04231f; background: var(--cy); border-color: transparent; font-weight: 700; }
+  /* 🆕 최신 다운 앱 — 분류 줄 맨 앞의 강조 단추 (금빛: 새로 깐 앱의 빛) */
+  #cats button.recent { position: relative; color: #182312; background: linear-gradient(140deg, #ffe27f, #ffb95c);
+    border-color: transparent; font-weight: 700; font-size: 11.5px; padding: 5px 11px;
+    display: inline-flex; align-items: center; gap: 3px;
+    box-shadow: 0 0 14px rgba(255,190,90,.26), inset 0 1px 0 rgba(255,255,255,.5); }
+  #cats button.recent.on { color: #182312; background: linear-gradient(140deg, #fff2b0, #ffd07a);
+    box-shadow: 0 0 18px rgba(255,200,110,.46), inset 0 1px 0 rgba(255,255,255,.6); }
+  #cats button.recent.on::after { content: ""; position: absolute; inset: -3px; border-radius: 999px;
+    border: 1px solid rgba(255,214,140,.55); }
   #dbody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   #allgrid { padding-top: 6px; touch-action: none; }
   #allgrid .app, #dock .app, .pgrid > .app { touch-action: none; }
   #wraplbl { display: flex; justify-content: space-between; align-items: center; color: var(--faint);
     font-size: 11px; padding: 7px 4px 0; letter-spacing: .03em; flex: none; }
   #wraplbl b { color: var(--dim); font-weight: 500; }
+  /* ⚙️ 검색할 때 뜨는 폰 설정 바로가기 (앱 아이콘 위에 한 줄로) */
+  .setchips { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    padding: 8px 10px; margin-bottom: 4px; border-radius: 16px;
+    background: linear-gradient(150deg, rgba(99,242,226,.10), rgba(110,168,255,.05));
+    border: 1px solid rgba(150,210,240,.18); }
+  .setchips em { font-style: normal; font-size: 11px; letter-spacing: .04em; color: var(--cy); margin-right: 2px; }
+  .setchips button { padding: 6px 11px; border-radius: 999px; font-size: 12px; color: #dff3ff;
+    background: rgba(99,242,226,.14); border: 1px solid rgba(99,242,226,.34); }
+  .setchips button:active { background: rgba(99,242,226,.3); transform: scale(.96); }
 
   /* ── 궤도 (행성 공전 앱 서랍) ── */
   #orbitwrap { flex: 1; position: relative; min-height: 0; margin-top: 4px; }
