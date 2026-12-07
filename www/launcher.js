@@ -4195,7 +4195,10 @@
       drwClose();
       $('q').blur();
     }
-    setTimeout(syncSysWidgets, 120);
+    // 📱 폰 위젯은 웹 화면 위에 따로 그려져요 — 서랍이 올라오는 동안 위젯이 서랍 위에 떠 보이지 않게 바로 내려요
+    if (v === 'drawer') setTimeout(syncSysWidgets, 0);
+    // 홈으로 돌아올 땐 미끄러지는 동안 위치가 어긋나지 않도록 자리가 잡힌 뒤(약 520ms) 한 번 더 맞춰요
+    else { setTimeout(syncSysWidgets, 120); setTimeout(syncSysWidgets, 520); }
     try { history.replaceState({ holo: v }, ''); } catch (e) { }
   }
   function backHome() { showView('home'); }
