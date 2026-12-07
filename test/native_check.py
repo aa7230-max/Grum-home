@@ -103,7 +103,10 @@ MOCK_JS = r"""
     isNativePlatform: () => true,
     getPlatform: () => 'android',
     isPluginAvailable: () => true,
-    registerPlugin: (name) => makePlugin(name)
+    registerPlugin: (name) => {
+      if (MODE === 'register-throw' && name === 'GrumLauncher') throw new Error('플러그인 연결 폭발');
+      return makePlugin(name);
+    }
   };
 })();
 """
@@ -179,6 +182,7 @@ def main():
             run_case(browser, "native-pad", 884, 1104),
             run_case(browser, "hostile-412", mode="hostile"),
             run_case(browser, "bindfail-412", break_bind=True),
+            run_case(browser, "regthrow-412", mode="register-throw"),
         ]
         browser.close()
     print(json.dumps(cases, ensure_ascii=False, indent=1))
