@@ -23,3 +23,7 @@ test/__pycache__/
 # 빌드 결과물 (릴리스에만 올려요)
 *.apk
 *.aab
+
+# 그레이들 래퍼가 만드는 잔여 파일
+.android/
+android/?/
