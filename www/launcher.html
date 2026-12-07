@@ -505,17 +505,21 @@
   .widget .wcalwk i:first-child { color: #dd9aa6; }
   .widget .wcalwk i:last-child { color: #8db6e8; }
   .widget .wcgrid { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
-    grid-auto-rows: minmax(0, 1fr); gap: 1px; }
-  .widget .wcgrid span { position: relative; display: flex; align-items: center; justify-content: center;
-    font-size: 11px; line-height: 1; color: #cfe6f4; border-radius: 9px; font-variant-numeric: tabular-nums; }
-  .widget .wcgrid span.off { opacity: 0; }
-  .widget .wcgrid span.sun { color: #e6aab4; }
-  .widget .wcgrid span.now { color: #04222b; font-weight: 700;
-    background: linear-gradient(160deg, #93f4ec, #62cde6); box-shadow: 0 0 10px rgba(99, 242, 226, .50); }
-  .widget .wcgrid span .wdots { position: absolute; left: 50%; bottom: 3px; transform: translateX(-50%);
-    display: flex; gap: 1.6px; pointer-events: none; }
-  .widget .wcgrid span .wdots u { width: 3px; height: 3px; border-radius: 50%; background: rgba(150, 236, 250, .95); }
-  .widget .wcgrid span.now .wdots u { background: #054450; }
+    grid-auto-rows: minmax(0, 1fr); gap: 2px 1.5px; }
+  /* 날짜 칸: 숫자 + 그날 일정 제목 띠 (삼성 캘린더 스타일) */
+  .widget .wcgrid span.dc { position: relative; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start;
+    gap: 1.5px; padding: 2px 1px 1px; border-radius: 7px; overflow: hidden; text-align: center;
+    font-size: 10px; line-height: 1; color: #cfe6f4; font-variant-numeric: tabular-nums; }
+  .widget .wcgrid span.dc > b { font-weight: 500; font-size: 10px; line-height: 1.1; align-self: center; padding: 1px 4px; border-radius: 5px; }
+  .widget .wcgrid span.dc.off { opacity: 0; }
+  .widget .wcgrid span.dc.sun > b { color: #e6aab4; }
+  .widget .wcgrid span.dc.now { background: rgba(99, 242, 226, .07); box-shadow: inset 0 0 0 1px rgba(99, 242, 226, .30); }
+  .widget .wcgrid span.dc.now > b { color: #04222b; font-weight: 700;
+    background: linear-gradient(160deg, #93f4ec, #62cde6); box-shadow: 0 0 8px rgba(99, 242, 226, .45); }
+  .widget .wcgrid .ev { display: block; font-style: normal; font-size: 8.5px; line-height: 1.15; padding: 2px 3px; border-radius: 4px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; letter-spacing: -.01em; }
+  .widget .wcgrid .ev.more { background: rgba(150, 200, 230, .16) !important; color: #b9d3e2 !important; box-shadow: none !important;
+    text-align: center; padding: 1px 0; }
   .widget .wcalnext { flex: 0 0 auto; display: flex; flex-direction: column; gap: 1px; margin-top: 2px; padding-top: 3px;
     border-top: 1px solid rgba(120, 200, 230, .14); font-size: 10.5px; line-height: 1.5; color: #d9eefb; overflow: hidden; }
   .widget .wcalnext span { display: flex; gap: 4px; align-items: baseline; min-width: 0; }
@@ -524,6 +528,14 @@
   .widget .wcalnext em { font-style: normal; color: var(--faint); }
   .widget .wcalnext em.warn { color: #d9b98a; }
   .widget .wcalnext i.dot { color: #8fd2e8; margin-right: 2px; }
+
+  /* ── 📅 날짜를 눌렀을 때: 그날 일정 전체 (삼성 캘린더 '하루 보기') ── */
+  .cdrow { display: flex; gap: 9px; align-items: flex-start; padding: 9px 0; border-top: 1px solid rgba(150, 200, 230, .10); }
+  .cdrow:first-child { border-top: 0; }
+  .cdrow > b { flex: none; font-size: 11px; font-weight: 600; padding: 3px 7px; border-radius: 7px; font-variant-numeric: tabular-nums; }
+  .cdrow > span { font-size: 13px; color: #e6f6ff; line-height: 1.35; min-width: 0; }
+  .cdrow small { display: block; font-size: 11px; color: var(--faint); margin-top: 2px; }
+  .cdempty { padding: 20px 0; text-align: center; color: var(--faint); font-size: 13px; }
 
   /* ── 📱 폰의 진짜 안드로이드 위젯 자리 (네이티브 뷰가 이 위에 놓여요) ── */
   .syswidget.live > span { display: none; }
@@ -672,6 +684,8 @@
       <button id="dockpick2">고르기</button></div>
     <div class="row"><div class="grow">홈 배치 초기화<small>페이지와 아이콘 배치를 처음 상태로 돌려요.</small></div>
       <button id="favreset">초기화</button></div>
+    <div class="row"><div class="grow">✋ 손 방향·속도<small>접거나 돌렸는데 손이 반대로 가면 여기서 바로 맞춰요.</small></div>
+      <div class="seg" id="handseg"><button data-h="x">↔ 좌우</button><button data-h="y">↕ 상하</button><button data-h="v">🎚 속도</button><button data-h="c">📷 카메라</button></div></div>
     <div class="row"><div class="grow">구름 대화<small>구름 대화는 아래 독이나 궤도의 「구름」 아이콘을 눌렀을 때만 열려요.</small></div>
       <span id="tochat" class="ro">아이콘으로 열기</span></div>
     <div class="row"><div class="grow">구름 앱 연결<small>여기엔 대화창·음성모델이 없어요. 대화·목소리는 설치된 「구름」 앱이 맡아요.</small></div>
@@ -756,6 +770,16 @@
 </div>
 
 <div id="toast" role="status"></div>
+
+<!-- ─────────── 📅 그날 일정 (달력 위젯의 날짜를 누르면) ─────────── -->
+<div id="calday" class="psheet hidden" role="dialog" aria-label="그날 일정">
+  <div class="veil" data-close="1"></div>
+  <div class="card">
+    <h3 id="caldayttl">오늘</h3>
+    <div id="caldaylist"></div>
+    <div class="pfoot"><button id="caldayopen">캘린더 앱 열기</button><button id="caldaydone">닫기</button></div>
+  </div>
+</div>
 <script src="native.js"></script>
 <script src="launcher-icons.js"></script>
 <script src="launcher.js"></script>

@@ -48,6 +48,7 @@ public class GrumOverlayPlugin extends Plugin {
             o.put("ok", false); o.put("why", "camera"); call.resolve(o); return;
         }
         try {
+            if (on) MainActivity.askNotifForHand(getActivity());   // 카메라 도는 동안 뜨는 알림을 보이게
             ContextCompat.startForegroundService(c, new Intent(c, OverlayService.class).setAction(OverlayService.ACTION_HAND).putExtra("on", on));
             o.put("ok", true); call.resolve(o);
         } catch (Exception e) { call.reject("start failed: " + e.getMessage()); }

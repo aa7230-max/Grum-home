@@ -36,7 +36,6 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         GrumWidgetPlugin.ensureLayer(this);
         askCalendarOnce();
-        askNotifOnce();
     }
 
     private void askCalendarOnce() {
@@ -57,6 +56,15 @@ public class MainActivity extends BridgeActivity {
             if (sp.getBoolean("notif_asked", false)) return;
             sp.edit().putBoolean("notif_asked", true).apply();
             ActivityCompat.requestPermissions(this, new String[]{"android.permission.POST_NOTIFICATIONS"}, REQ_NOTIF);
+        } catch (Exception ignored) { }
+    }
+
+    /** ✋ 손으로 조작을 켜면 카메라가 도는 동안 뜨는 알림을 보여 줄 수 있게 한 번 여쭤 봐요. */
+    static void askNotifForHand(android.app.Activity a) {
+        try {
+            if (a == null || Build.VERSION.SDK_INT < 33) return;
+            if (a.checkSelfPermission("android.permission.POST_NOTIFICATIONS") == android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+            ActivityCompat.requestPermissions(a, new String[]{"android.permission.POST_NOTIFICATIONS"}, REQ_NOTIF);
         } catch (Exception ignored) { }
     }
 

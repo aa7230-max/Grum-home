@@ -920,7 +920,7 @@
   const SHAPES = { circle: '50%', squircle: '34%', round: '22%' };
   const WNAME = { month: '📅 월간 달력', weather: '날씨', agenda: '오늘 일정', memo: '메모', ask: '빠른 질문' };
   // 📅 달력은 한 달(7칸 × 6줄)을 그려야 해서 넓게(4칸) 잡아요. 세로는 격자 3줄.
-  const WDIM = { month: { w: 4, h: 3 }, weather: { w: 2, h: 1 }, agenda: { w: 2, h: 1 }, memo: { w: 2, h: 2 }, ask: { w: 2, h: 1 } };
+  const WDIM = { month: { w: 4, h: 4 }, weather: { w: 2, h: 1 }, agenda: { w: 2, h: 1 }, memo: { w: 2, h: 2 }, ask: { w: 2, h: 1 } };
   const P = { i: 0, n: 1, track: false };
   const DR = { on: false, item: null, from: null, el: null, sx: 0, sy: 0, x: 0, y: 0, moved: 0, t0: 0, hot: null, ghost: null };
   let FD = { entry: null, page: 0 };
@@ -1256,8 +1256,10 @@
       body.parentElement.onclick = ev => {
         if (Date.now() - dropGuard < 350) return;
         if (ev.target.closest('.wcalnext') && (calSlow || calErr)) { calSlow = false; calErr = false; loadCal(true); paintWidgets(); return; }
-        const cal = appOf('com.samsung.android.calendar') || appOf('com.google.android.calendar');
-        if (cal) launch(cal); else loadCal(true);
+        // 📅 날짜 칸을 누르면 그날 전체 일정이 열려요 (빈 칸·바깥을 누르면 캘린더 앱)
+        const cell = ev.target.closest('[data-day]');
+        if (cell) { ev.stopPropagation(); openCalDay(cell.dataset.day); return; }
+        openCalApp();
       };
       if (S.cal == null && !calBusy) loadCal(false);
     } else if (e.kind === 'memo') {
@@ -1305,8 +1307,9 @@
       const s = new Date(Number(e.at)); if (isNaN(s.getTime())) continue;
       const en = new Date(Number(e.end) || Number(e.at) + 3600000);
       let d = new Date(s.getFullYear(), s.getMonth(), s.getDate()), guard = 0;
-      const last = isNaN(en.getTime()) ? s : en;
-      while (d.getTime() <= last.getTime() && guard++ < 40) {
+      // 자정에 딱 끝나는 일정이 다음 날까지 걸치지 않게 1ms 앞까지만 봐요
+      const last = (isNaN(en.getTime()) ? s.getTime() : en.getTime()) - 1;
+      while (d.getTime() <= last && guard++ < 40) {
         const k = dayKey(d); const arr = map.get(k); if (arr) arr.push(e); else map.set(k, [e]);
         d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
       }
@@ -1335,33 +1338,78 @@
     const days = new Date(y, m + 1, 0).getDate();
     const map = calByDay();
     let cells = '';
-    for (let i = 0; i < pad0; i++) cells += '<span class="off"></span>';
+    for (let i = 0; i < pad0; i++) cells += '<span class="dc off"></span>';
     for (let d = 1; d <= days; d++) {
-      const n = (map.get(y + '-' + (m + 1) + '-' + d) || []).length;
+      const key = y + '-' + (m + 1) + '-' + d;
+      const list = map.get(key) || [];
       const dow = (pad0 + d - 1) % 7;
-      const dots = n ? '<span class="wdots">' + new Array(Math.min(3, n)).fill('<u></u>').join('') + '</span>' : '';
-      cells += '<span class="' + (d === now.getDate() ? 'now' : dow === 0 ? 'sun' : '') + '">' + d + dots + '</span>';
+      // 삼성 캘린더처럼 날짜 칸 안에 일정 제목을 색깔 띠로 1~3줄 — 칸 높이를 넘으면 CSS가 잘라요
+      const pills = list.slice(0, 3).map(evPill).join('');
+      const more = list.length > 3 ? '<i class="ev more">+' + (list.length - 3) + '</i>' : '';
+      cells += '<span class="dc' + (d === now.getDate() ? ' now' : dow === 0 ? ' sun' : '') + '" data-day="' + key + '">' +
+        '<b>' + d + '</b>' + pills + more + '</span>';
     }
     const tail = (7 - ((pad0 + days) % 7)) % 7;
-    for (let i = 0; i < tail; i++) cells += '<span class="off"></span>';
-    const lines = monthLines();
-    let next;
-    if (lines.length) {
-      next = lines.map(l => '<span><i>' + esc(l.t) + '</i><b>' + esc(l.s) + '</b></span>').join('');
-    } else if (S.cal == null) {
-      next = calSlow
-        ? '<em class="warn">일정을 못 불러왔어요 · 눌러서 다시</em>'
-        : '<em>' + calNextAt() + '</em>';
-    } else {
-      next = (!S.cal.length && calErr)
-        ? '<em class="warn">일정을 못 불러왔어요 · 눌러서 다시</em>'
-        : '<em>이번 달 남은 일정이 없어요</em>';
+    for (let i = 0; i < tail; i++) cells += '<span class="dc off"></span>';
+    // 일정을 못 불러왔을 때만 아래에 작은 안내를 남겨요 (평소에는 날짜 칸 안에 일정이 보여요)
+    let foot = '';
+    if (S.cal == null) {
+      foot = '<div class="wcalnext"><em' + (calSlow ? ' class="warn"' : '') + '>' + (calSlow ? '일정을 못 불러왔어요 · 눌러서 다시' : calNextAt()) + '</em></div>';
+    } else if (calErr && !(S.cal || []).length) {
+      foot = '<div class="wcalnext"><em class="warn">일정을 못 불러왔어요 · 눌러서 다시</em></div>';
     }
-    return '<div class="wcalhead"><b>' + y + '년 ' + (m + 1) + '월</b>' +
-      '<em>' + (now.getMonth() + 1) + '/' + now.getDate() + ' (' + DOW_SUN[now.getDay()] + ') 오늘</em></div>' +
+    return '<div class="wcalhead"><b>' + (m + 1) + '월</b>' +
+      '<em>' + now.getDate() + ' (' + DOW_SUN[now.getDay()] + ') 오늘</em></div>' +
       '<div class="wcalwk">' + DOW_SUN.map(d => '<i>' + d + '</i>').join('') + '</div>' +
-      '<div class="wcgrid">' + cells + '</div>' +
-      '<div class="wcalnext">' + next + '</div>';
+      '<div class="wcgrid">' + cells + '</div>' + foot;
+  }
+  /* 같은 일정은 늘 같은 색 — 제목에서 색상(0~359)을 뽑아요 (서버에 색 정보가 없어도 구분되게) */
+  function evHue(title) {
+    const s = String(title || '(제목 없음)');
+    let h = 0;
+    for (let i = 0; i < s.length; i++) h = (h * 131 + s.charCodeAt(i)) % 360;
+    return h;
+  }
+  function evPill(e) {
+    const h = evHue(e.title);
+    const t = String(e.title || '(제목 없음)').trim() || '(제목 없음)';
+    return '<i class="ev" style="background:hsla(' + h + ',58%,52%,.34);color:hsl(' + h + ',88%,87%);' +
+      'box-shadow:inset 2px 0 0 hsla(' + h + ',85%,64%,.95)" title="' + esc(t) + '">' + esc(t) + '</i>';
+  }
+  /* 그 일정이 그날에 걸리는지 (여러 날 일정은 걸친 날 모두) */
+  function evOnDay(e, d) {
+    if (!e || !e.at) return false;
+    const s = new Date(Number(e.at)); if (isNaN(s.getTime())) return false;
+    const en = new Date(Number(e.end) || Number(e.at) + 3600000);
+    const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const dayEnd = dayStart + 864e5 - 1;
+    return s.getTime() <= dayEnd && en.getTime() > dayStart;
+  }
+  function openCalApp() {
+    const cal = appOf('com.samsung.android.calendar') || appOf('com.google.android.calendar');
+    if (cal) { launch(cal); return; }
+    if (L && L.openUrl) { L.openUrl({ url: 'https://calendar.google.com/calendar/r' }).catch(() => loadCal(true)); return; }
+    loadCal(true);
+  }
+  /* 📅 날짜를 누르면 그날 일정 전체가 열려요 (삼성 캘린더의 '하루 보기'처럼) */
+  function openCalDay(key) {
+    try {
+      const [y, m, d] = String(key).split('-').map(Number);
+      const day = new Date(y, (m || 1) - 1, d || 1);
+      const evs = (S.cal || []).filter(e => evOnDay(e, day)).sort((a, b) => Number(a.at) - Number(b.at));
+      const ttl = $('caldayttl'), list = $('caldaylist');
+      if (ttl) ttl.textContent = (m || 1) + '월 ' + (d || 1) + '일 (' + DOW_SUN[day.getDay()] + ')' + (evs.length ? ' · ' + evs.length + '개' : '');
+      if (list) {
+        list.innerHTML = evs.length ? evs.map(e => {
+          const h = evHue(e.title);
+          const s = new Date(Number(e.at));
+          const time = e.allDay ? '종일' : pad(s.getHours()) + ':' + pad(s.getMinutes());
+          return '<div class="cdrow"><b style="background:hsla(' + h + ',58%,52%,.34);color:hsl(' + h + ',88%,87%)">' + esc(time) + '</b>' +
+            '<span>' + esc(String(e.title || '(제목 없음)')) + (e.place ? '<small>' + esc(String(e.place)) + '</small>' : '') + '</span></div>';
+        }).join('') : '<div class="cdempty">이 날은 일정이 없어요</div>';
+      }
+      const box = $('calday'); if (box) box.classList.remove('hidden');
+    } catch (err) { }
   }
   function agendaLines() {
     const now = new Date();
@@ -5119,9 +5167,16 @@
     $('sheet').classList.remove('hidden');
     if (L && L.homeState) L.homeState().then(r => { S.defaultHome = !!(r && r.default); const d = $('homedesc'); if (d) d.textContent = S.defaultHome ? '지금 구름 홈이 기본 홈 앱이에요 ✓' : '폰의 홈 버튼을 눌렀을 때 구름 홈이 열려요. 설정에서 구름을 골라 주세요.'; }).catch(() => { });
   }
+  /* 📅 그날 일정 시트: 바깥·닫기를 누르면 닫고, '캘린더 앱 열기'는 폰 캘린더로 */
+  function bindCalDay() {
+    const box = $('calday'); if (!box) return;
+    box.addEventListener('click', e => { if (e.target.dataset.close) box.classList.add('hidden'); });
+    const done = $('caldaydone'); if (done) done.onclick = () => box.classList.add('hidden');
+    const open = $('caldayopen'); if (open) open.onclick = () => { box.classList.add('hidden'); openCalApp(); };
+  }
+
   function bindSheet() {
-    $('setbtn').onclick = openSheet;
-    $('sheet').addEventListener('click', e => { if (e.target.dataset.close) $('sheet').classList.add('hidden'); });
+    $('setbtn').onclick = openSheet;    $('sheet').addEventListener('click', e => { if (e.target.dataset.close) $('sheet').classList.add('hidden'); });
     $('homeset').onclick = () => { if (L && L.homeSettings) L.homeSettings().catch(() => toast('설정 화면을 열지 못했어요')); else toast('폰 앱에서 홈 앱을 고를 수 있어요'); };
     $('reload').onclick = () => refreshApps();
     $('shippass').onclick = () => { $('sheet').classList.add('hidden'); PHY.align(); PHY.shipPass(); toast('🪐 행성 직렬 · 🛸 우주선'); };
@@ -5132,6 +5187,46 @@
       toast('홈 배치를 처음 상태로 돌렸어요');
     };
     $('tochat') && ($('tochat').onclick = null);
+    // ✋ 손 방향·속도·카메라: Z 폴드처럼 접거나 돌렸을 때 바로 맞춰요 (폰 앱에서만)
+    const hs = $('handseg');
+    if (hs) {
+      const paintHand = (r) => {
+        if (!r) return;
+        const bx = hs.querySelector('[data-h="x"]'), by = hs.querySelector('[data-h="y"]'), bv = hs.querySelector('[data-h="v"]'), bc = hs.querySelector('[data-h="c"]');
+        if (bx) bx.classList.toggle('on', !!r.flipX);
+        if (by) by.classList.toggle('on', !!r.flipY);
+        if (bv) bv.textContent = '🎚 ' + (r.speed < 0.85 ? '느림' : r.speed > 1.15 ? '빠름' : '보통');
+        if (bc) bc.classList.toggle('on', !!r.rear);
+      };
+      let hx = false, hy = false, hv = 1, hc = false;
+      const read = async () => {
+        try { const r = await OV.handTune({}); hx = !!r.flipX; hy = !!r.flipY; hv = r.speed || 1; } catch (e) { }
+        try { const s = await OV.handState(); hc = !!(s && s.rear); } catch (e) { }
+        paintHand({ flipX: hx, flipY: hy, speed: hv, rear: hc });
+      };
+      hs.querySelectorAll('button').forEach(b => b.onclick = async () => {
+        if (!OV || !OV.handTune) return toast('폰 앱에서 바꿀 수 있어요');
+        const k = b.dataset.h;
+        try {
+          if (k === 'c') {
+            hc = !hc;
+            await OV.handCam({ rear: hc });
+            toast(hc ? '📷 바깥(후면) 카메라로 바꿨어요' : '📷 셀카(전면) 카메라로 바꿨어요');
+          } else if (k === 'v') {
+            hv = hv < 0.85 ? 1 : hv > 1.15 ? 0.7 : 1.35;
+            await OV.handTune({ speed: hv });
+            toast('🎚 커서 속도 · ' + (hv < 0.85 ? '느림' : hv > 1.15 ? '빠름' : '보통'));
+          } else {
+            const nx = k === 'x' ? !hx : hx, ny = k === 'y' ? !hy : hy;
+            await OV.handTune({ flipX: nx, flipY: ny });
+            hx = nx; hy = ny;
+            toast(k === 'x' ? '↔ 좌우 반전 ' + (nx ? '켜짐' : '꺼짐') : '↕ 상하 반전 ' + (ny ? '켜짐' : '꺼짐'));
+          }
+          paintHand({ flipX: hx, flipY: hy, speed: hv, rear: hc });
+        } catch (e) { toast('바꾸지 못했어요'); }
+      });
+      if (OV) read();
+    }
     // ☁️ 구름 앱(대화·목소리)이 깔려 있는지 + 📲 이 앱(구름 홈)의 새 판 확인
     const cfState = $('cloverstate');
     if (cfState) {
@@ -5294,8 +5389,7 @@
 
   /* ── 시작 ── */
   function bindRing() {
-    $('ringbtn').onclick = openRing;
-    const db = $('drawerback'); if (db) db.onclick = () => backHome();
+    $('ringbtn').onclick = openRing;    const db = $('drawerback'); if (db) db.onclick = () => backHome();
     const vb = $('voicebtn'), vg = $('voicego'), vp = $('voicepick');
     if (vb) vb.onclick = openRing; if (vg) vg.onclick = voice; if (vp) vp.onclick = voice;
     $('ringcore').onclick = () => { closeRing(); voice(); };
@@ -5307,7 +5401,7 @@
   window.grumOpen = function (what) { if (what === 'launcher') return showView('home'); if (!what || what === 'chat') return askGrum(''); goApp(what); };
 
   async function boot() {
-    bindRing(); bindSheet(); bindSearch(); bindNav(); bindOrbit(); bindPick(); bindTaps(); bindMoonMenu();
+    bindRing(); bindSheet(); bindCalDay(); bindSearch(); bindNav(); bindOrbit(); bindPick(); bindTaps(); bindMoonMenu();
     bindPager(); bindFolder(); bindDrawerScroll(); watchGestures(); bindSysWidgetEvents(); bindDockPick(); bindTapGate();
     S.use = store.get(K.use, {}); S.pin = store.get(K.pin, []); S.dockPin = store.get(K.dock, []);
     S.recent = store.get(K.recent, []);
