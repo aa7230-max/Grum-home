@@ -3851,7 +3851,7 @@
     },
     resize() {
       const cv = this.cv; if (!cv) return;
-      this.dpr = Math.min(1.5, window.devicePixelRatio || 1);
+      this.dpr = Math.min(1.4, window.devicePixelRatio || 1);   // 캔버스 픽셀을 조금 줄여 그리기 비용(오버드로우)을 낮춰요
       this.w = cv.clientWidth || innerWidth; this.h = cv.clientHeight || innerHeight;
       cv.width = Math.round(this.w * this.dpr); cv.height = Math.round(this.h * this.dpr);
       this.g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -3937,8 +3937,10 @@
       }
       return pts;
     },
-    /* 행성 조각 (작은 운석으로 튀어 나가요) */
+    /* 행성 조각 (작은 운석으로 튀어 나가요) — 너무 많이 늘어나지 않게 마리 수를 묶어 둬요 */
     splitPlanet(pl, n) {
+      const room = Math.max(0, (this.target() + 2) - this.rocks.length);
+      n = Math.min(n, room);
       for (let i = 0; i < n; i++) {
         const a = Math.random() * 6.2832, sp = fxRand(0.4, 1.1);
         this.rocks.push({
@@ -3953,7 +3955,7 @@
       if (!pl || pl.dead) return;
       pl.dead = true;
       this.boom(pl.x, pl.y, pl.r * 1.1);
-      this.splitPlanet(pl, 5);
+      this.splitPlanet(pl, 3);
       this.planets = this.planets.filter(p => !p.dead);
       this.nextPlanet = performance.now() + 42000 + Math.random() * 30000;
       this.exploded++;
@@ -3969,7 +3971,7 @@
       this.flashes.push({ x, y, t: 0, life: .22, r: pl.r * .7 });
       try { if (window.Native && Native.haptic) Native.haptic(1); } catch (e) { }
       if (pl.hp <= 0) this.explodePlanet(pl);
-      else if (pl.hp === 1) this.splitPlanet(pl, 3);   // 반 갈라져 작은 조각이 톡톡
+      else if (pl.hp === 2) this.splitPlanet(pl, 2);   // 반 갈라져 작은 조각이 톡톡
       return true;
     },
     clampRocks() {
