@@ -26,6 +26,11 @@ package com.seacat.grumhome;
  *   위쪽은 예전과 거의 같아요(카메라 35% ≈ 화면 30%). 조준 감각이 바뀌지 않아요.
  *
  * 속도(🎯 느림/빠름)·좌우반전은 **매핑 전에** 적용해요: 느리게 두어도 손을 조금 더 옮기면 끝까지 닿아요.
+ *
+ * v1.0.14: 세로 구간표의 아래쪽 기울기(카메라 1% → 화면 3.8~4.3%)가 커서, 화면 하단에서는
+ * 같은 손떨림·랜드마크 오차가 4배로 보여요. 표는 그대로 두고(독까지 닿아야 해요) 하단에서 커서를
+ * 더 묵직하게 담는 쪽({@link CursorFilter#setDeep}·{@link AimFix})으로 정확도를 보강했어요.
+ * {@link #DEEP_TOP} 아래로 내려갈수록 보강이 세져요.
  */
 final class HandMap {
     private HandMap() { }
@@ -53,6 +58,15 @@ final class HandMap {
 
     /** 하단 독이 있는지 확인할 때 쓰는 '바닥' 문턱 (화면 비율) */
     static final float DOCK_TOP = 0.88f;
+
+    /** 🪜 화면 하단 보강을 시작하는 y — 이 아래로 내려갈수록 커서를 더 무겁게 담고 보정을 얼려요 */
+    static final float DEEP_TOP = 0.62f;
+
+    /** 이 자리가 화면 하단(독 근처)에서 얼마나 깊은가: 0 = 0.62 위 · 1 = 화면 바닥 */
+    static float deepK(float screenY) {
+        float k = (screenY - DEEP_TOP) / (1f - DEEP_TOP);
+        return k < 0 ? 0 : (k > 1 ? 1 : k);
+    }
 
     /** 예전 직선 가로 여백 (참고용 · 시험 스크립트가 '예전보다 넓어졌는지' 견줄 때 써요) */
     static final float PAD_X_OLD = 0.16f;

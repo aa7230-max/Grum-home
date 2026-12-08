@@ -8,8 +8,8 @@ android {
         applicationId "com.seacat.grumhome"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        // 판 번호: 기본 13(=1.0.13). 필요하면 -PgrumBuild=13 로 바꿔요.
-        def grumBuild = (project.findProperty('grumBuild') ?: '13') as Integer
+        // 판 번호: 기본 14(=1.0.14). 필요하면 -PgrumBuild=14 로 바꿔요.
+        def grumBuild = (project.findProperty('grumBuild') ?: '14') as Integer
         versionCode grumBuild
         versionName (project.findProperty('grumVersionName') ?: ('1.0.' + grumBuild))
         resourceConfigurations += ['ko', 'en']

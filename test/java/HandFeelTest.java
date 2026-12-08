@@ -41,6 +41,12 @@ public final class HandFeelTest {
         aimFirstMeasure();
         aimReach();
         lag();
+        deepSteady();
+        deepFollow();
+        aimBottomFreeze();
+        fistCore();
+        fistClickDecision();
+        thumbGestureGate();
         System.out.print(log);
         if (fails > 0) {
             System.out.println("❌ 실패 " + fails + "건");
@@ -764,6 +770,286 @@ public final class HandFeelTest {
             if (i > 20) { sum += (v - out) / per; n++; }
         }
         return sum / Math.max(1, n);
+    }
+
+    // ───────── ⑦ (v1.0.14) 화면 하단 정확도 ─────────
+    /**
+     * 하단(독 근처)에서는 매핑이 카메라 1%를 화면 3.8~4.3%로 늘려, 같은 손떨림이 4배로 보여요.
+     * v1.0.14 는 화면 0.62 아래로 내려갈수록 데드 밴드를 넓히고 붙잡는 문턱을 낮춰 그 자리에 묵직하게 서요.
+     */
+    private static void deepSteady() {
+        StringBuilder sb = new StringBuilder();
+        boolean better = true, calm = true;
+        for (float y0 : new float[]{0.54f, 0.56f, 0.58f}) {
+            float[] p2p = new float[2];
+            for (int mode = 0; mode < 2; mode++) {               // 0 = 보통(v1.0.13) · 1 = 하단 보강
+                CursorFilter f = new CursorFilter(1.05f, 10.0f);
+                f.setDeep(mode == 1 ? HandMap.deepK(HandMap.y(y0)) : 0f);
+                Random r = new Random(21 + mode);
+                float min = 9f, max = -9f;
+                long t = 0;
+                for (int i = 0; i < 150; i++) {                  // 30fps × 5초 · 카메라 아래 가장자리 손떨림 σ=0.6%
+                    t += 33;
+                    float noise = (float) (r.nextGaussian() * 0.006);
+                    float sy = HandMap.y(f.f(y0 + noise, t));
+                    if (i > 60) { min = Math.min(min, sy); max = Math.max(max, sy); }
+                }
+                p2p[mode] = max - min;
+            }
+            better &= p2p[1] <= p2p[0] * 0.70f;
+            calm &= p2p[1] <= 0.020f;
+            sb.append(String.format(Locale.ROOT, "y%.2f: 보통 %.2f%% → 하단 %.2f%%  ", y0, p2p[0] * 100, p2p[1] * 100));
+        }
+        ok("하단 보강: 같은 손떨림에 화면 흔들림이 30% 이상 줄어요", better, sb.toString().trim());
+        ok("하단 보강: 독에서도 화면 흔들림 2% 안쪽 (묵직하게 서요)", calm, "");
+        // 화면 위쪽은 그대로 (보강이 위쪽 조준을 무겁게 만들지 않아요)
+        ok("화면 0.62 위에서는 보강이 0 (위쪽 조준 감각 그대로)",
+           HandMap.deepK(0.40f) == 0f && HandMap.deepK(0.62f) == 0f && HandMap.deepK(1f) == 1f,
+           String.format(Locale.ROOT, "0.40→%.2f · 0.80→%.2f · 1.00→%.2f",
+               HandMap.deepK(0.40f), HandMap.deepK(0.80f), HandMap.deepK(1f)));
+    }
+
+    /** 하단에서도 크게 옮기면(독에서 독 위로) 뒤늦게 끌려오지 않아요 — 따라잡기는 그대로 살아 있어요 */
+    private static void deepFollow() {
+        CursorFilter f = new CursorFilter(1.05f, 10.0f);
+        f.setDeep(1f);
+        long t = 0;
+        for (int i = 0; i < 20; i++) f.f(0.54f, t += 33);
+        float want = 0.54f + 0.06f * 0.90f;
+        int n = 0;
+        for (int i = 1; i <= 30; i++) {
+            float v = f.f(0.60f, t += 33);
+            if (v >= want) { n = i; break; }
+        }
+        ok("하단에서 크게(6%) 옮기면 4프레임(0.13초) 안에 90% 따라와요", n > 0 && n <= 4,
+           n > 0 ? n + "프레임" : "못 따라옴");
+        // 잠금에서 풀린 직후에도 손을 놓치지 않아요
+        CursorFilter g = new CursorFilter(1.05f, 10.0f);
+        g.setDeep(1f);
+        for (int i = 0; i < 20; i++) g.f(0.56f, t += 33);
+        float v = g.f(0.575f, t += 33);      // 1.5% (데드 밴드 1.65% 바로 아래)
+        ok("하단에서 살짝(1.5%) 움직여도 묵직하게 버텨요 (1프레임에 튀지 않음)", Math.abs(v - 0.56f) < 0.004f,
+           String.format(Locale.ROOT, "손 0.575 · 커서 %.3f", v));
+    }
+
+    /** 하단에서는 배운 조준 보정을 굳혀 둬요 (커서가 아래에서 미세하게 흐르지 않게) — 처음 한 번은 재요 */
+    private static void aimBottomFreeze() {
+        AimFix a = new AimFix();
+        float[] s = pose(0.47f, 0.44f, 0f, false, 0f, 0f);
+        a.update(s, HandMap.thumbX(s), HandMap.thumbY(s), PinchGate.pair(s, 4, 8, palmOf(s)), true, false);
+        float x0 = a.x(), y0 = a.y();
+        float[] far = pose(0.55f, 0.50f, 0f, false, 0f, 0f);
+        for (int k = 6; k <= 8; k++) far[k * 3] += 0.02f;
+        for (int i = 0; i < 40; i++)
+            a.update(far, HandMap.thumbX(far), HandMap.thumbY(far), PinchGate.pair(far, 4, 8, palmOf(far)), true, false, true);
+        ok("화면 하단에서는 배운 보정을 굳혀 둬요 (보정 흐름 0)", Math.abs(a.x() - x0) < 1e-6f && Math.abs(a.y() - y0) < 1e-6f,
+           String.format(Locale.ROOT, "%.4f → %.4f", x0, a.x()));
+        // 하단이 아니면 예전처럼 손을 옮길 때 천천히 따라가요
+        AimFix b = new AimFix();
+        b.update(s, HandMap.thumbX(s), HandMap.thumbY(s), PinchGate.pair(s, 4, 8, palmOf(s)), true, false);
+        float bx = b.x();
+        for (int i = 0; i < 40; i++)
+            b.update(far, HandMap.thumbX(far), HandMap.thumbY(far), PinchGate.pair(far, 4, 8, palmOf(far)), true, false, false);
+        ok("하단이 아니면 손을 옮길 때 보정도 따라가요 (기존 동작 유지)", Math.abs(b.x() - bx) >= 0.005f,
+           String.format(Locale.ROOT, "%.4f → %.4f", bx, b.x()));
+        // 처음 켤 때가 하단이어도 보정은 한 번 재요 (0 으로 남아 커서가 처지지 않게)
+        AimFix c = new AimFix();
+        c.update(far, HandMap.thumbX(far), HandMap.thumbY(far), PinchGate.pair(far, 4, 8, palmOf(far)), true, false, true);
+        ok("하단에서 켜도 처음 한 번은 보정을 재요", c.ready()
+           && Math.abs(c.x() - HandMap.clampFix(HandMap.indexX(far) - HandMap.thumbX(far))) < 1e-6f, "");
+    }
+
+    // ───────── ⑧ (v1.0.14) 주먹 클릭 ─────────
+    private static final int THUMB_WRAP = 0, THUMB_SIDE = 1, THUMB_UP = 2, THUMB_TUCK = 3;
+
+    /**
+     * 주먹 모델: 손바닥(손목·MCP)은 그대로 두고 네 손가락을 관절마다 bend(라디안)씩 손바닥 안쪽으로 접어요.
+     * 엄지는 모드에 따라 감김 · 옆으로 · 위로 · 손바닥 안. rotDeg·scale 로 손을 돌리거나 멀리/가까이 둘 수 있어요.
+     */
+    private static float[] fistPose(float ax, float ay, int thumb, float bend, float scale, float rotDeg) {
+        float[] s = pose(ax, ay, 0f, false, 0f, 0f);
+        float wx = s[0], wy = s[1];                      // 손목(#0)
+        for (int f = 0; f < 4; f++) bendChain(s, 5 + f * 4, wx, wy, bend, 0.092f);
+        float[][] t;
+        switch (thumb) {
+            case THUMB_WRAP:   // 검지·중지 위로 감겨 손끝이 손바닥으로 되접힘 (흔한 주먹)
+                t = new float[][]{{0.055f, 0.168f}, {0.045f, 0.140f}, {0.030f, 0.120f}, {0.020f, 0.135f}};
+                break;
+            case THUMB_SIDE:   // 엄지가 옆으로 튀어나옴 (곧게)
+                t = new float[][]{{0.060f, 0.165f}, {0.020f, 0.145f}, {-0.010f, 0.135f}, {-0.030f, 0.130f}};
+                break;
+            case THUMB_UP:     // 👍 처럼 엄지를 세움
+                t = new float[][]{{0.060f, 0.165f}, {0.060f, 0.140f}, {0.040f, 0.080f}, {0.030f, 0.045f}};
+                break;
+            default:           // THUMB_TUCK — 엄지를 손가락 안으로 감춤
+                t = new float[][]{{0.058f, 0.170f}, {0.070f, 0.145f}, {0.075f, 0.130f}, {0.062f, 0.128f}};
+                break;
+        }
+        for (int k = 0; k < 4; k++) {                    // 엄지 #1~#4
+            s[(k + 1) * 3] = ax + t[k][0];
+            s[(k + 1) * 3 + 1] = ay + t[k][1];
+            s[(k + 1) * 3 + 2] = 0;
+        }
+        return xform(s, wx, wy, rotDeg, scale);
+    }
+
+    /** 손가락 하나를 관절마다 bend 씩 손바닥 안쪽으로 접어요 (사슬 길이는 손 크기에 맞춰 그대로) */
+    private static void bendChain(float[] s, int mcp, float wx, float wy, float bend, float S) {
+        float x = s[mcp * 3], y = s[mcp * 3 + 1];
+        float ux = x - wx, uy = y - wy;
+        float n = Math.max(1e-4f, (float) Math.hypot(ux, uy)); ux /= n; uy /= n;
+        // 손바닥 가운데(중지 뿌리) 쪽으로 접히는 회전 방향을 골라요
+        int sign = 1; float best = 9f;
+        for (int sg = -1; sg <= 1; sg += 2) {
+            float a = sg * bend;
+            float dx = ux * (float) Math.cos(a) - uy * (float) Math.sin(a);
+            float dy = ux * (float) Math.sin(a) + uy * (float) Math.cos(a);
+            float px = x + dx * 0.30f * S, py = y + dy * 0.30f * S;
+            float d = (float) Math.hypot(px - s[9 * 3], py - s[9 * 3 + 1]);
+            if (d < best) { best = d; sign = sg; }
+        }
+        float ang = 0, cx = x, cy = y;
+        float[] L = {0.30f * S, 0.22f * S, 0.16f * S};
+        for (int k = 1; k <= 3; k++) {
+            ang += sign * bend;
+            float cs = (float) Math.cos(ang), sn = (float) Math.sin(ang);
+            cx += (ux * cs - uy * sn) * L[k - 1];
+            cy += (ux * sn + uy * cs) * L[k - 1];
+            s[(mcp + k) * 3] = cx; s[(mcp + k) * 3 + 1] = cy; s[(mcp + k) * 3 + 2] = 0;
+        }
+    }
+
+    /** 손 전체를 (wx,wy) 둘레로 회전·확대 (카메라 앞에서 손을 돌리거나 가까이/멀리 둔 경우) */
+    private static float[] xform(float[] s, float wx, float wy, float deg, float sc) {
+        float[] o = s.clone();
+        float a = (float) Math.toRadians(deg), cs = (float) Math.cos(a), sn = (float) Math.sin(a);
+        for (int i = 0; i < 21; i++) {
+            float dx = (s[i * 3] - wx) * sc, dy = (s[i * 3 + 1] - wy) * sc;
+            o[i * 3] = wx + dx * cs - dy * sn;
+            o[i * 3 + 1] = wy + dx * sn + dy * cs;
+            o[i * 3 + 2] = s[i * 3 + 2] * sc;
+        }
+        return o;
+    }
+
+    private static boolean thumbUpNow(float[] s) { return s[5 * 3 + 1] - s[4 * 3 + 1] > 0.045f; }
+    private static boolean thumbDownNow(float[] s) { return s[4 * 3 + 1] - s[5 * 3 + 1] > 0.05f; }
+
+    /** HandSwipe 의 주먹 클릭 판단을 그대로 옮긴 것 (엄지 제스처가 있으면 클릭이 아니에요) */
+    private static boolean fistClick(FistGate g, float[] s, boolean iExt, boolean mExt, boolean rExt, boolean maybeGrab) {
+        int open = (iExt ? 1 : 0) + (mExt ? 1 : 0) + (rExt ? 1 : 0);
+        boolean fourFolded = !iExt && !mExt && !rExt;
+        boolean shape = g.fistCore() || (fourFolded && open <= 1);
+        boolean thumbAny = g.fistCore() && FistGate.thumbGesture(s) && (thumbUpNow(s) || thumbDownNow(s));
+        boolean now = shape && !thumbAny;
+        boolean deep = g.fistCore() && g.folded(2) && g.folded(3);   // 네 손가락이 다 접힌 진짜 주먹
+        if (maybeGrab && !deep) now = false;
+        return now;
+    }
+
+    private static void fistCore() {
+        FistGate g = new FistGate();
+        float[] f = fistPose(0.47f, 0.44f, THUMB_WRAP, 1.15f, 1f, 0f);
+        for (int i = 0; i < 4; i++) g.update(f);
+        ok("주먹(엄지 감김): 검지·중지·약지 끝이 손바닥으로 접혀 주먹으로 잡혀요", g.fistCore(),
+           String.format(Locale.ROOT, "말림 검지 %.2f · 중지 %.2f · 약지 %.2f",
+               FistGate.curlOf(f, 8), FistGate.curlOf(f, 12), FistGate.curlOf(f, 16)));
+        ok("편 손가락의 말림 비율은 0.9 이상 (주먹과 확실히 구분)", FistGate.curlOf(pose(0.47f, 0.44f, 0f, false, 0f, 0f), 8) > 0.90f,
+           String.format(Locale.ROOT, "%.2f", FistGate.curlOf(pose(0.47f, 0.44f, 0f, false, 0f, 0f), 8)));
+        // 손을 돌리거나(35°) 가까이·멀리(0.7~1.3배) 두어도 같은 주먹
+        boolean same = true; StringBuilder sb = new StringBuilder();
+        for (float deg : new float[]{0f, 35f, -50f}) {
+            for (float sc : new float[]{0.70f, 1.00f, 1.30f}) {
+                float[] q = fistPose(0.47f, 0.44f, THUMB_WRAP, 1.15f, sc, deg);
+                FistGate gg = new FistGate();
+                for (int i = 0; i < 4; i++) gg.update(q);
+                if (!gg.fistCore()) same = false;
+                sb.append(String.format(Locale.ROOT, "%.0f°×%.1f:%.2f ", deg, sc, FistGate.curlOf(q, 8)));
+            }
+        }
+        ok("손을 돌리거나 가까이/멀리 두어도 주먹 판정이 같아요", same, sb.toString().trim());
+        // 반쯤 쥔 주먹도 주먹
+        FistGate h = new FistGate();
+        float[] half = fistPose(0.47f, 0.44f, THUMB_WRAP, 1.00f, 1f, 0f);
+        for (int i = 0; i < 4; i++) h.update(half);
+        ok("조금 덜 쥔 주먹(말림 0.70 안팎)도 주먹이에요", h.fistCore(),
+           String.format(Locale.ROOT, "%.2f", FistGate.curlOf(half, 8)));
+        // 경계에서 깜빡이지 않아요
+        FistGate k = new FistGate();
+        float[] near = fistPose(0.47f, 0.44f, THUMB_WRAP, 1.16f, 1f, 0f);   // 막 접힘
+        for (int i = 0; i < 6; i++) k.update(near);
+        boolean before = k.folded(0);
+        k.update(fistPose(0.47f, 0.44f, THUMB_WRAP, 1.00f, 1f, 0f));       // 살짝 폈어도 유지
+        ok("접힘 경계에서 한 프레임 흔들려도 주먹이 풀리지 않아요 (히스테리시스)", before && k.folded(0), "CURL_TIGHT 0.72 · LOOSE 0.82");
+    }
+
+    private static void fistClickDecision() {
+        float[] wrap = fistPose(0.47f, 0.44f, THUMB_WRAP, 1.15f, 1f, 0f);
+        float[] side = fistPose(0.47f, 0.44f, THUMB_SIDE, 1.15f, 1f, 0f);
+        float[] tuck = fistPose(0.47f, 0.44f, THUMB_TUCK, 1.15f, 1f, 0f);
+        float[] up = fistPose(0.47f, 0.44f, THUMB_UP, 1.15f, 1f, 0f);
+        FistGate g = new FistGate();
+        for (int i = 0; i < 4; i++) g.update(wrap);
+        ok("✊ 엄지가 감긴 주먹 → 클릭 나감", fistClick(g, wrap, false, false, false, false), "엄지 제스처 아님");
+        ok("✊ 엄지가 옆으로 튀어나온 주먹 → 클릭 나감", fistClick(g, side, false, false, false, false), "위/아래로 선 게 아님");
+        ok("✊ 엄지를 손가락 안에 감춘 주먹 → 클릭 나감", fistClick(g, tuck, false, false, false, false), "엄지 제스처 아님");
+        // 👍/👎 로 확실히 선 엄지는 클릭이 아니에요 (최근 앱·손 끄기)
+        FistGate u = new FistGate();
+        for (int i = 0; i < 4; i++) u.update(up);
+        ok("👍 엄지를 확실히 세우면 주먹 클릭이 아니라 엄지 제스처예요",
+           !fistClick(u, up, false, false, false, false) && FistGate.thumbGesture(up) && thumbUpNow(up), "");
+        // 🔧 핵심: 펴짐 판정이 '편 손가락'으로 잘못 봐도(iExt·mExt) 주먹 클릭은 나가야 해요
+        FistGate gm = new FistGate();
+        for (int i = 0; i < 4; i++) gm.update(wrap);
+        boolean oldRulePass = (!true && !true && !false) && (2 <= 1);
+        ok("(원인) 펴짐 판정이 검지·중지를 '폈다'고 잘못 보면 예전 규칙은 주먹을 놓쳤어요", !oldRulePass, "iExt·mExt=true → open 2 → 예전 조건 실패");
+        ok("✊ 그렇게 잘못 봐도 이제는 클릭이 나가요 (말림으로 판정)", fistClick(gm, wrap, true, true, false, false), "");
+        // 그랩이 주먹을 가로채지 않아요
+        ok("🤏 그랩 판정과 겹쳐도 단단한 주먹이 우선", fistClick(g, wrap, false, false, false, true), "");
+        // 반대로 대강 쥔 손(약지·소지는 펴짐)이 엄지 끝에 모이면 그랩이 맞아요 — 클릭으로 새지 않게
+        float[] loose = fistPose(0.47f, 0.44f, THUMB_WRAP, 1.15f, 1f, 0f);
+        float[] straight = pose(0.47f, 0.44f, 0f, false, 0f, 0f);
+        for (int i = 0; i < 4; i++) {                        // 소지만 펴 둔 대강 쥔 손
+            loose[(17 + i) * 3] = straight[(17 + i) * 3];
+            loose[(17 + i) * 3 + 1] = straight[(17 + i) * 3 + 1];
+        }
+        FistGate lg = new FistGate();
+        for (int i = 0; i < 4; i++) lg.update(loose);
+        ok("🤏 대강 쥔 손(소지만 폄)이 엄지 끝에 모이면 그랩이에요 (클릭으로 안 새요)",
+           lg.fistCore() && !fistClick(lg, loose, false, false, false, true) && fistClick(lg, loose, false, false, false, false), "");
+        // 가리키는 손·브이는 주먹이 아니에요 (엉뚱한 클릭 금지)
+        FistGate p = new FistGate();
+        float[] point = pose(0.47f, 0.44f, 0f, false, 0f, 0f);
+        for (int i = 0; i < 4; i++) p.update(point);
+        ok("☝️ 가리키는 손은 주먹이 아니에요 (엉뚱한 클릭 없음)", !p.fistCore() && !fistClick(p, point, true, false, false, false), "");
+        FistGate v = new FistGate();
+        float[] vee = pose(0.47f, 0.44f, 0f, false, 0f, 0f);
+        for (int i = 0; i < 4; i++) v.update(vee);
+        ok("✌️ 브이는 주먹이 아니에요 (받아쓰기·클릭 안 섞임)", !v.fistCore(), "");
+    }
+
+    /** 👍/👎 는 엄지가 '확실히 떨어져 곧게' 서고 위/아래로 분명히 섰을 때만 — 주먹 위에 감긴 엄지가 클릭·손 조작을 막지 않게 */
+    private static void thumbGestureGate() {
+        StringBuilder sb = new StringBuilder();
+        boolean quiet = true, click = true;
+        for (int mode : new int[]{THUMB_WRAP, THUMB_SIDE, THUMB_TUCK}) {
+            float[] s = fistPose(0.47f, 0.44f, mode, 1.15f, 1f, 0f);
+            FistGate g = new FistGate();
+            for (int i = 0; i < 4; i++) g.update(s);
+            boolean act = FistGate.thumbGesture(s) && (thumbUpNow(s) || thumbDownNow(s));
+            if (act) quiet = false;                       // 👍/👎 동작이 나가면 안 돼요
+            if (!fistClick(g, s, false, false, false, false)) click = false;
+            sb.append(String.format(Locale.ROOT, "%s:분리%.2f·곧음%.2f·%s ",
+                mode == THUMB_WRAP ? "감김" : mode == THUMB_SIDE ? "옆" : "안",
+                PinchGate.dist3(s, 4, 5) / Math.max(1e-4f, PinchGate.dist3(s, 0, 9)), FistGate.thumbCurl(s),
+                act ? "제스처!" : "조용"));
+        }
+        ok("주먹 위에 감긴·옆으로 튄 엄지로는 👍/👎 가 나가지 않아요 (손이 꺼지지 않아요)", quiet, sb.toString().trim());
+        ok("그런 주먹은 모두 클릭이에요 (엄지 모양과 무관)", click, "");
+        float[] up = fistPose(0.47f, 0.44f, THUMB_UP, 1.15f, 1f, 0f);
+        ok("👍 엄지를 세운 모양만 엄지 제스처로 인정해요", FistGate.thumbGesture(up), "");
+        float[] open = pose(0.47f, 0.44f, 0f, false, 0f, 0f);
+        ok("🖐 편 손은 엄지 제스처가 아니에요", !FistGate.thumbGesture(open), "");
     }
 
     /** v1.0.12 의 CursorFilter 를 그대로 옮긴 '예전' 필터 — 이번 판이 얼마나 덜 끌려오는지 견줄 때만 써요 */

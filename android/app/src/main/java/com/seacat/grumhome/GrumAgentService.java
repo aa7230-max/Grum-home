@@ -294,11 +294,12 @@ public class GrumAgentService extends AccessibilityService {
         int W = snapW, H = snapH;
         if (t == null || t.isEmpty() || W <= 0 || H <= 0) { snapLastX = Float.NaN; return null; }
         float px = (nx + predX) * W, py = (ny + predY) * H;   // 0.07초 뒤 예상 위치까지 봐요
-        float pad = W * (snapBig ? 0.048f : 0.038f);         // 요소 가장자리 바깥 이만큼까지 붙어요 (v1.0.10: 더 넓게)
-        float base = W * (snapBig ? 0.122f : 0.102f);         // 요소가 작아도 이 반경 안이면 끌어와요 (v1.0.10: 자석 강화)
-        // ⬇ v1.0.11: 화면 맨 아래 고정 바(독·하단 탭)는 손이 거칠어도 아이콘에 '딱' 붙게 세로 여유를 1.8배로
+        // 🧲 (v1.0.14) 자석 반경을 한 단계 더 넓혔어요: 1px씩 겨냥하지 않아도 단추에 '찰싹' 붙게
+        float pad = W * (snapBig ? 0.060f : 0.050f);         // 요소 가장자리 바깥 이만큼까지 붙어요 (0.048/0.038 → 0.060/0.050)
+        float base = W * (snapBig ? 0.140f : 0.122f);         // 요소가 작아도 이 반경 안이면 끌어와요 (0.122/0.102 → 0.140/0.122)
+        // ⬇ v1.0.11: 화면 맨 아래 고정 바(독·하단 탭)는 손이 거칠어도 아이콘에 '딱' 붙게 세로 여유를 넓게
         boolean bottomBand = py > H * 0.86f;
-        float vPad = bottomBand ? pad * 1.8f : pad;
+        float vPad = bottomBand ? pad * 2.1f : pad;
         // 손이 향하는 방향(진행 방향) 단위 벡터: 그쪽에 있는 아이콘·버튼에 먼저 힘을 실어요
         float vx = predX * W, vy = predY * H, vs = (float) Math.hypot(vx, vy);
         float ux = vs > 1e-4f ? vx / vs : 0, uy = vs > 1e-4f ? vy / vs : 0;
@@ -311,7 +312,7 @@ public class GrumAgentService extends AccessibilityService {
             float d = (float) Math.hypot(px - e[0], py - e[1]);
             float rad = Math.max(base, Math.min(e[2], e[3]) + pad * 1.6f);
             float score = d / rad;
-            if (score > 1.90f) continue;                                    // 너무 멀면 안 당겨요 (v1.0.10: 1.55 → 1.90)
+            if (score > 2.20f) continue;                                    // 너무 멀면 안 당겨요 (v1.0.10 1.55 → v1.0.14 2.20)
             float ahead = d > 1f ? (ux * (e[0] - px) + uy * (e[1] - py)) / d : 1f;   // 1 = 정면, -1 = 뒤
             if (spd > 0.05f) {
                 if (ahead > 0) score *= 1f - 0.38f * spd * ahead;            // 가는 쪽에 있으면 먼저 끌어와요
@@ -339,9 +340,10 @@ public class GrumAgentService extends AccessibilityService {
         int W = snapW, H = snapH;
         if (t == null || t.length < 2 || W <= 0 || H <= 0) return null;
         float px = (nx + predX) * W, py = (ny + predY) * H;
-        float rad = W * (snapBig ? 0.080f : 0.066f);     // 아이콘 반경 + 넉넉한 여유 (v1.0.10: 0.048 → 0.066)
-        // v1.0.11: 하단 독(화면 0.86 아래)은 세로 여유를 더 줘서, 손이 조금 위/아래로 벗어나도 아이콘에 붙어요
-        if (py > H * 0.86f) rad *= 1.25f;
+        // 🧲 (v1.0.14) 홈 아이콘·궤도 행성·독 아이콘 자석 반경을 더 넓혔어요 (0.066 → 0.080)
+        float rad = W * (snapBig ? 0.094f : 0.080f);     // 아이콘 반경 + 넉넉한 여유
+        // 하단 독(화면 0.86 아래)은 세로 여유를 더 줘서, 손이 조금 위/아래로 벗어나도 아이콘에 붙어요
+        if (py > H * 0.86f) rad *= 1.35f;
         float best = 1e9f; float bx = 0, by = 0;
         for (int i = 0; i + 1 < t.length; i += 2) {
             if (t[i] < 0) continue;
@@ -698,7 +700,9 @@ public class GrumAgentService extends AccessibilityService {
             } : null, null);
             if (!sent) {
                 // 주입이 먹하지 않는 앱이면 그 자리의 단추를 접근성으로 직접 눌러요
-                if (again && "tap".equals(kind) && s.clickNodeAt(ax, ay)) return "";
+                // (v1.0.14) 그 자리에 단추가 없으면 **여유 범위(12dp) 안의 가장 가까운 단추**를 눌러요 — 손은 1px씩 겨냥하지 않아요
+                if (again && "tap".equals(kind)
+                        && (s.clickNodeAt(ax, ay) || s.clickNodeNear(ax, ay, Math.max(12f, dm.density * 12f)))) return "";
                 return "못 눌렀어 · 접근성(구름이 대신 눌러 주기)이 켜져 있는지 확인해 줘";
             }
             return "drag".equals(kind) ? "" : "long".equals(kind) ? "길게 눌렀어" : "";
@@ -832,8 +836,39 @@ public class GrumAgentService extends AccessibilityService {
         if (s == null) return;
         s.handler.postDelayed(() -> {
             if (s.dispatchGesture(g, null, null)) return;
-            s.clickNodeAt(x, y);   // 제스처 주입이 막힌 앱은 단추를 직접 눌러요
+            // 제스처 주입이 막힌 앱은 단추를 직접 눌러요 (+ 주변 12dp 여유)
+            if (!s.clickNodeAt(x, y)) s.clickNodeNear(x, y, Math.max(12f, s.getResources().getDisplayMetrics().density * 12f));
         }, 110);
+    }
+    /**
+     * 🎯 (v1.0.14) 그 자리 둘레(pad 픽셀)에서 가장 가까운 '누를 수 있는' 단추를 찾아 바로 눌러요.
+     * 손 커서가 작은 단추를 1px까지 겨냥하지 않아도 여유 있게 눌리게 (특히 하단 독·작은 글자 단추).
+     */
+    private boolean clickNodeNear(float x, float y, float pad) {
+        try {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root == null) return false;
+            float[] best = new float[]{Float.MAX_VALUE};
+            AccessibilityNodeInfo n = findClickNear(root, x, y, pad, best, 0);
+            if (n != null && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+        } catch (Exception ignored) { }
+        return false;
+    }
+
+    private AccessibilityNodeInfo findClickNear(AccessibilityNodeInfo n, float x, float y, float pad, float[] best, int depth) {
+        if (n == null || depth > 24 || !n.isVisibleToUser()) return null;
+        android.graphics.Rect r = new android.graphics.Rect();
+        n.getBoundsInScreen(r);
+        if (r.width() <= 0 || r.height() <= 0) return null;
+        if (x < r.left - pad || x > r.right + pad || y < r.top - pad || y > r.bottom + pad) return null;
+        AccessibilityNodeInfo found = null;
+        float d = (float) Math.hypot(r.exactCenterX() - x, r.exactCenterY() - y);
+        if (n.isClickable() && d < best[0]) { best[0] = d; found = n; }
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo c = findClickNear(n.getChild(i), x, y, pad, best, depth + 1);
+            if (c != null) found = c;          // 더 가까운/더 안쪽 단추
+        }
+        return found;
     }
     /** 그 자리(화면 픽셀)의 가장 안쪽 노드를 찾아 단추면 바로 눌러요 */
     private boolean clickNodeAt(float x, float y) {

@@ -343,7 +343,9 @@ public class OverlayService extends Service {
                     if (mapView != null) mapView.animate().alpha(1f).setDuration(120).start();
                 }
             }
-            int size = dp(28);
+            // 🎯 (v1.0.14) 초점 포인트를 한 단계 키우고(28 → 38dp) **훨씬 더 투명하게** 그려요:
+            //    뒤에 있는 앱 아이콘·글자가 비쳐 보이고, 손 커서는 은은한 링으로만 자리를 알려 줘요.
+            int size = dp(38);
             if (curView == null) {
                 curView = new View(this) {
                     final Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -358,28 +360,28 @@ public class OverlayService extends Service {
                         if (cAge < 240) pressK = cAge < 80 ? 1f - 0.22f * (cAge / 80f) : 0.78f + 0.22f * ((cAge - 80f) / 160f);
                         float cr = (down ? r * 0.84f : r) * pressK;
                         pt.setStyle(Paint.Style.FILL);
-                        pt.setColor(s0 == 5 ? 0x292F80C0 : mag ? 0x4469F0AE : s0 == 3 ? 0x99FF8A3D : down ? 0x9CFFB86B : s0 == 4 ? 0x22999999 : 0x1A5EF2FF);
+                        pt.setColor(s0 == 5 ? 0x1C2F80C0 : mag ? 0x2A69F0AE : s0 == 3 ? 0x5CFF8A3D : down ? 0x5CFFB86B : s0 == 4 ? 0x14999999 : 0x0F5EF2FF);
                         c.drawCircle(cc, cc, cr, pt);
-                        pt.setStyle(Paint.Style.STROKE); pt.setStrokeWidth(dp(s0 == 1 || s0 == 4 ? 1.6f : down ? 2.8f : 2.2f));
-                        pt.setColor(s0 == 5 ? 0x99FFFFFF : mag ? 0xFF69F0AE : s0 == 4 ? 0xAA999999 : s0 == 1 ? 0xCCFFFFFF : 0xFFFF8A3D);
+                        pt.setStyle(Paint.Style.STROKE); pt.setStrokeWidth(dp(s0 == 1 || s0 == 4 ? 1.6f : down ? 2.6f : 2.0f));
+                        pt.setColor(s0 == 5 ? 0x59FFFFFF : mag ? 0x9969F0AE : s0 == 4 ? 0x66999999 : s0 == 1 ? 0x73FFFFFF : 0x99FF8A3D);
                         c.drawCircle(cc, cc, cr, pt);
                         long pNow2 = pNow;
                         float p01 = pressAt == 0 ? 1f : Math.min(1f, (pNow2 - pressAt) / 230f);
                         if (down && p01 < 1f) {
-                            int a = (int) (110 * (1f - p01));
+                            int a = (int) (70 * (1f - p01));
                             pt.setStyle(Paint.Style.STROKE); pt.setStrokeWidth(dp(2.4f * (1f - p01) + 0.6f));
                             pt.setColor((a << 24) | 0x00FFB86B);
                             c.drawCircle(cc, cc, cr + (r * 1.15f) * p01, pt);
                             postInvalidateDelayed(16);
                         }
-                        if (s0 == 1) { pt.setStyle(Paint.Style.FILL); pt.setColor(0x99FFFFFF); c.drawCircle(cc, cc, dp(1.4f), pt); }
+                        if (s0 == 1) { pt.setStyle(Paint.Style.FILL); pt.setColor(0x66FFFFFF); c.drawCircle(cc, cc, dp(1.6f), pt); }
                         // 💥 클릭 리플: 커서가 꾹 눌린 뒤 두 겹의 물결이 바깥으로 퍼지며 사라져요 (0.34초)
                         if (cAge < 340) {
                             float k = cAge / 340f;
                             float rp = k < 0.24f ? 1f - 0.40f * (k / 0.24f) : 0.60f + 0.80f * ((k - 0.24f) / 0.76f);
-                            int ra = (int) (140 * (1f - k) * (1f - k * 0.4f));
+                            int ra = (int) (96 * (1f - k) * (1f - k * 0.4f));
                             pt.setStyle(Paint.Style.STROKE);
-                            pt.setStrokeWidth(dp(2.8f * (1f - k) + 0.6f));
+                            pt.setStrokeWidth(dp(2.6f * (1f - k) + 0.6f));
                             pt.setColor((ra << 24) | 0x00FFD9A0);
                             c.drawCircle(cc, cc, r * rp, pt);
                             pt.setStrokeWidth(dp(1.3f * (1f - k) + 0.4f));
@@ -387,19 +389,19 @@ public class OverlayService extends Service {
                             c.drawCircle(cc, cc, r * (0.55f + rp * 0.55f), pt);
                             postInvalidateDelayed(16);
                         }
-                        if (mag) { pt.setStrokeWidth(dp(1.2f)); pt.setColor(0xCC69F0AE); c.drawCircle(cc, cc, cr - dp(4), pt); }
+                        if (mag) { pt.setStrokeWidth(dp(1.4f)); pt.setColor(0x7769F0AE); c.drawCircle(cc, cc, cr - dp(5), pt); }
                         if (s0 == 5) {
-                            pt.setStyle(Paint.Style.FILL); pt.setColor(0xEEFFFFFF);
-                            c.drawRect(cc - dp(3f), cc - dp(3f), cc - dp(1f), cc + dp(3f), pt);
-                            c.drawRect(cc + dp(1f), cc - dp(3f), cc + dp(3f), cc + dp(3f), pt);
+                            pt.setStyle(Paint.Style.FILL); pt.setColor(0x8CFFFFFF);
+                            c.drawRect(cc - dp(3.6f), cc - dp(3.6f), cc - dp(1.2f), cc + dp(3.6f), pt);
+                            c.drawRect(cc + dp(1.2f), cc - dp(3.6f), cc + dp(3.6f), cc + dp(3.6f), pt);
                         }
                         if (fistProg > 0.02f) {
                             ringBox.set(cc - cr, cc - cr, cc + cr, cc + cr);
-                            pt.setStyle(Paint.Style.STROKE); pt.setStrokeWidth(dp(3.2f)); pt.setColor(0xFFFFC94D);
+                            pt.setStyle(Paint.Style.STROKE); pt.setStrokeWidth(dp(3.0f)); pt.setColor(0xB3FFC94D);
                             c.drawArc(ringBox, -90f, 360f * (fistProg > 1f ? 1f : fistProg), false, pt);
                         }
-                        pt.setStyle(Paint.Style.FILL); pt.setColor(s0 == 4 ? 0xAA999999 : 0xFFFF5A1F);
-                        c.drawCircle(cc, cc, dp(down ? 3.2f : 2.2f), pt);
+                        pt.setStyle(Paint.Style.FILL); pt.setColor(s0 == 4 ? 0x66999999 : 0xB3FF5A1F);
+                        c.drawCircle(cc, cc, dp(down ? 3.6f : 2.6f), pt);
                     }
                 };
                 int type = Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE;

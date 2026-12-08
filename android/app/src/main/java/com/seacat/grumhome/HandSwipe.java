@@ -200,7 +200,10 @@ public class HandSwipe {
     private static final float KEY_TOP_FALLBACK = 0.72f;   // 키보드 위치를 못 재도 입력칸에 커서가 있으면 이 아래는 자판으로 봐요
     // 손가락 펴짐 판정: 마디(PIP)보다 손끝(TIP)이 손목에서 이만큼 더 멀면 '편 것'. 위/아래 문턱을 다르게(히스테리시스)
     private static final float EXT_UP = 1.055f, EXT_HYST = 0.06f;   // 검지·중지·약지: 1.055 넘으면 펴짐, 0.995 아래면 접힘
-    private static final float THUMB_OUT = 0.38f;          // 엄지 끝이 검지 뿌리에서 손 크기의 38% 넘게 떨어지면 '엄지 폄'
+    // ✊ (v1.0.14) 주먹 판정은 '펴짐 비율'이 아니라 **손끝이 손가락 사슬을 따라 얼마나 말렸나**로 봐요(FistGate).
+    //   카메라 쪽으로 뻗은 손가락은 짧게 보여 '편 것'으로 잘못 잡히고(그래서 주먹이 ✌️·그랩에 가로채였어요),
+    //   주먹은 손끝이 손바닥 안으로 말려 사슬 길이에 비해 아주 가까워져요.
+    //   👍/👎 는 엄지가 확실히 떨어져 곧게 선 경우에만 — 주먹 위에 엄지가 감긴 모양은 클릭이에요.
     private static final int[] FTIPS = {8, 12, 16, 20};    // 검지·중지·약지·소지 끝
     private static final float DRAG_LIVE_MOVE = 0.008f;    // 끌기 시작: 화면의 0.8%만 움직여도 바로 손가락에 붙여요
     private static final long DRAG_LIVE_MS = 24;            // 끌기 시작: 이만큼만 지나면 붙여요 (45 → 24: 잡자마자 따라와요)
@@ -606,6 +609,8 @@ public class HandSwipe {
     // 손가락 펴짐 스무딩·히스테리시스 (프레임마다 갱신)
     private final float[] extMix = {Float.NaN, Float.NaN, Float.NaN, Float.NaN};
     private final boolean[] extOn = new boolean[4];
+    // ✊ (v1.0.14) 손끝이 손바닥 쪽으로 말렸나 (FistGate 가 말림 비율·히스테리시스를 맡아요)
+    private final FistGate fistGate = new FistGate();
     // 🌙 저조도: 카메라 화면 평균 밝기(luma)와 밝기 보정 배율
     private volatile float luma = 128f;
     private float gain = 1f;
@@ -759,20 +764,27 @@ public class HandSwipe {
         // 손가락을 폈는지 접었는지 먼저 봐요: 주먹일 때 엄지가 검지·중지를 스쳐 클릭이 새는 걸 막아요
         // v9: 프레임마다 조금씩 섞어 스무딩하고, 펴짐/접힘 문턱을 다르게 둬요(히스테리시스): 손 각도가 애매해도 깜빡이지 않아요
         updateFingers(sm63);
+        fistGate.update(sm63);
         boolean iExt = extOn[0], mExt = extOn[1], rExt = extOn[2], pExt = extOn[3];
         int open = (iExt ? 1 : 0) + (mExt ? 1 : 0) + (rExt ? 1 : 0) + (pExt ? 1 : 0);
+        // ✊ (v1.0.14) 손끝이 손바닥 안으로 단단히 말린 손가락 — 이걸로 주먹을 잡고,
+        //   브이·🖕·🤟·그랩이 주먹을 가로채지 못하게 막아요 (카메라 쪽으로 뻗은 손가락을 '편 것'으로 잘못 보던 문제)
+        boolean iFold = fistGate.folded(0), mFold = fistGate.folded(1), pFold = fistGate.folded(3);
+        boolean fistCore = fistGate.fistCore();
         // 🤟 끄기 후보: 엄지·검지·새끼를 펴고 중지·약지를 접음 (✌️·☝·🖐·✊은 중지나 새끼가 달라서 겹치지 않아요)
-        boolean ilyNow = iExt && pExt && !mExt && !rExt;
-        boolean thumbOut = dist(p.get(4), p.get(5)) / size > THUMB_OUT;
-        // 👎 엄지 아래로 · 👍 엄지 위로: 엄지는 펴져 있고(검지 뿌리에서 떨어짐) 네 손가락은 접힌 모양이에요.
-        //    👍/👎 모두 '최근 앱(사용 중인 앱 목록)'을 열어요. 주먹과 헷갈리지 않게 엄지 끝이 확실히 위/아래일 때만 봐요.
-        boolean thumbFist = thumbOut && !iExt && !mExt && !rExt && !pExt && !idxDown;
+        boolean ilyNow = iExt && pExt && !mExt && !rExt && !iFold && !pFold;
+        boolean thumbOut = FistGate.thumbOut(sm63);
+        // 👎 엄지 아래로 · 👍 엄지 위로: 엄지는 손가락에서 **확실히 떨어져 곧게** 서 있고, 네 손가락은 접힌 모양이에요.
+        //    (v1.0.14) 주먹 위에 엄지가 감기거나 살짝 얹힌 모양은 엄지 제스처가 아니에요 → 주먹 클릭이 막히지 않아요.
+        //    👍/👎 모두 '최근 앱' 또는 '손 조작 끄기' — 실수로 나가면 아프니 확실할 때만 인정해요.
+        boolean thumbFree = FistGate.thumbGesture(sm63);
+        boolean thumbFist = thumbFree && fistCore && !idxDown;
         boolean thumbDownNow = thumbFist && (p.get(4).y() - p.get(5).y() > 0.05f);
         boolean thumbUpNow = thumbFist && (p.get(5).y() - p.get(4).y() > 0.045f);
-        // 브이도 관대하게: 검지·중지가 펴지고 약지가 접히면 소지가 조금 펴져도 브이
-        boolean vNow = iExt && mExt && !rExt;
+        // 브이도 관대하게: 검지·중지가 펴지고 약지가 접히면 소지가 조금 펴져도 브이 (단, 둘이 말려 있으면 주먹이에요)
+        boolean vNow = iExt && mExt && !rExt && !iFold && !mFold;
         // 🖕(중지만 펴고 나머지 접기)도 예전 손버릇을 위해 계속 받아요 · 안내는 🤟로만 해요
-        boolean midNow = !iExt && !rExt && !pExt && extBy(p.get(12), p.get(10), p.get(0), 1.10f);
+        boolean midNow = !iExt && !rExt && !pExt && !mFold && extBy(p.get(12), p.get(10), p.get(0), 1.10f);
         // 🤏🤚 다섯 손가락 그랩: 엄지 끝에 손가락 끝 3개 이상이 모여 있으면 그랩이에요.
         // 주먹은 손끝이 손바닥 안으로 말려 소지 끝이 엄지에서 멀어서 이 조건에 안 걸려요(보내기와 안 섞임).
         // 손바닥 안으로 말린 손끝(주먹·집을 때 접힌 손가락)은 세지 않아요: 주먹·클릭을 그랩으로 오인해 막던 문제
@@ -785,7 +797,7 @@ public class HandSwipe {
             boolean curled = dist(tip, p.get(0)) < dist(pip, p.get(0)) * 0.92f;
             if (!curled && dist(p.get(4), tip) / size < gTip) gathered++;
         }
-        if (gathered >= (grabHeld ? 2 : 3) && (grabHeld || open >= 2) && ready) grabFrames = Math.min(6, grabFrames + 1);
+        if (gathered >= (grabHeld ? 2 : 3) && (grabHeld || open >= 2) && !fistCore && ready) grabFrames = Math.min(6, grabFrames + 1);
         else grabFrames = Math.max(0, grabFrames - (gathered == 0 ? 3 : 1));
         boolean maybeGrab = grabFrames > 0, grabbing = grabFrames >= 2;
         // 대강 쥔 주먹도 주먹: 검지·중지가 말려 있으면 약지·소지 중 하나가 살짝 펴져도 돼요
@@ -793,8 +805,14 @@ public class HandSwipe {
         // v1.0.12: 검지·중지·약지가 모두 접혀 있으면 주먹이에요 — 소지(새끼)는 짧아서 살짝 펴져도 봐줘요.
         //   (예전엔 '편 손가락 1개까지'라 소지가 펴지면 주먹이 아니게 됐고, 그랩이 주먹을 가로채 주먹 클릭이 안 들었어요)
         boolean fourFolded = !iExt && !mExt && !rExt;
-        boolean fistNow = !idxDown && !vNow && !ilyNow && !midNow && !thumbDownNow && !thumbUpNow && fourFolded && open <= 1;
-        if (maybeGrab && open > 0) fistNow = false;   // 그랩을 주먹(✊ 보내기)으로 오인하지 않아요 (네 손가락 다 접힌 진짜 주먹은 주먹 우선)
+        // ✊ (v1.0.14) 주먹: 검지·중지·약지 끝이 손바닥(MCP) 쪽으로 단단히 말렸으면 **엄지가 어디 있든** 주먹이에요.
+        //   예전 규칙(fourFolded && open <= 1)도 그대로 인정해요 — 둘 중 하나면 주먹. 소지는 짧아 살짝 펴져도 봐줘요.
+        boolean fistShape = fistCore || (fourFolded && open <= 1);
+        boolean fistNow = fistShape && !idxDown && !vNow && !ilyNow && !midNow && !thumbDownNow && !thumbUpNow;
+        // 그랩(다섯 손가락을 엄지 끝에 모음)을 주먹으로 오인하지 않아요.
+        //   단 **네 손가락이 다 접힌 진짜 주먹**은 그랩보다 주먹이 우선이에요 (v1.0.12 결정 그대로).
+        boolean deepFist = fistCore && fistGate.folded(2) && fistGate.folded(3);
+        if (maybeGrab && !deepFist) fistNow = false;
         // 🔁 재장전: 한 번 발동한 동작(주먹·브이·🤟·👍/👎)은 **그 자세를 풀어야** 다음 번에 다시 나가요.
         //    손이 떨려 주먹·브이가 한두 프레임 깜빡여도 클릭·받아쓰기·최근앱이 2~3번 연속 실행되지 않아요.
         //    (손을 펴든 내리든 '주먹이 아닌' 자세가 3프레임(약 0.09초) 이어지면 다시 장전돼요)
@@ -825,7 +843,9 @@ public class HandSwipe {
         float palmY = (p.get(0).y() + p.get(9).y()) * 0.5f;
         float tipY = (p.get(8).y() + p.get(12).y() + p.get(16).y() + p.get(20).y()) * 0.25f;
         boolean lifted = tipY < palmY - 0.05f;                    // 손끝이 너클보다 위로 들린 '가리키는' 자세
-        boolean typing = !lifted && (p.get(0).y() > 0.955f || tipY > 0.94f);   // 0.86/0.82 → 0.955/0.94: 일반 손 위치는 막지 않아요
+        boolean typing = !lifted && !fistCore && (p.get(0).y() > 0.955f || tipY > 0.94f);   // 0.86/0.82 → 0.955/0.94: 일반 손 위치는 막지 않아요
+        // (v1.0.14) 화면 아래를 겨냥하면 손이 카메라 아래쪽에 걸쳐 '타자 치는 자세'로 보이기 쉬워요.
+        //   그때 주먹을 쥐면 클릭이 막혔어요 → 손가락이 단단히 말린 주먹은 타자 치는 자세가 아니에요.
 
         // 🖐️ (v1.0.13) 커서의 **체크포인트 = 엄지**예요. 검지 끝은 엄지에 대려고 굽히거나 주먹을 쥐면
         //   안쪽·아래로 말려 커서가 그쪽으로 쏠렸는데, 엄지는 그때도 거의 제자리예요.
@@ -836,7 +856,13 @@ public class HandSwipe {
         float thX = HandMap.thumbX(pts63), thY = HandMap.thumbY(pts63);
         boolean thMoving = Math.hypot(thX - lastThX, thY - lastThY) > 0.0025f;
         lastThX = thX; lastThY = thY;
-        aim.update(pts63, thX, thY, di, extOn[0], idxDown || nearPinch);
+        // 🪜 (v1.0.14) 화면 하단(독 근처)일수록 커서를 더 묵직하게 담고, 배운 조준 보정은 그 자리에서 얼려요.
+        //   하단은 매핑이 4배로 늘고 손이 카메라 아래 가장자리에 걸려 랜드마크가 흔들려서,
+        //   같은 손떨림이 화면에서 4배로 보이고 보정까지 흘러 커서가 빗나갔어요.
+        float zoneY = tune(HandMap.aim(thY, aim.y()), false);   // 지금 커서가 화면 아래 어디쯤인가 (지난 프레임 보정으로)
+        float deepK = HandMap.deepK(zoneY);
+        fx.setDeep(deepK); fy.setDeep(deepK);
+        aim.update(pts63, thX, thY, di, extOn[0], idxDown || nearPinch, deepK > 0.30f);
         // 🖐️ v1.0.11: 거르기는 화면 좌표가 아니라 **손 좌표**에서 (매핑이 아래쪽에서 2~4배 늘어나 손떨림도 같이 커지는 걸 막아요)
         float rawX = aim.aimX(thX), rawY = aim.aimY(thY);
         float sx = fx.f(rawX, now) + fx.lead(), sy = fy.f(rawY, now) + fy.lead();
@@ -1364,6 +1390,7 @@ public class HandSwipe {
     }
     private void resetFingers() {
         for (int i = 0; i < 4; i++) { extMix[i] = Float.NaN; extOn[i] = false; }
+        fistGate.reset();
     }
 
     /** 최근 커서 자리 중 ms 전(그 근처)에 가리킨 곳: 주먹·핀치가 시작되며 손끝이 말릴 때의 밀림을 피하려고 */

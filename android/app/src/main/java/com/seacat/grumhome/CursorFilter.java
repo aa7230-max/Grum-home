@@ -17,6 +17,13 @@ package com.seacat.grumhome;
  * 4) 따라잡기(catch-up): 크게 옮겼거나({@link #CATCH}) 잠금에서 막 풀렸을 때는
  *    문턱을 확 열어({@link #CATCH_CUT}·{@link #RELEASE_CUT}) **뒤늦게 끌려오는 느낌을 없앴어요**.
  *    (묵직함은 '가만히 있을 때'만 남기고, 움직임 자체는 손을 그대로 따라가요)
+ *
+ * v1.0.14: 화면 **아래쪽(독 근처)일수록** 한 단계 더 묵직하게 담아요({@link #setDeep}).
+ * - 하단은 매핑 기울기가 카메라 1%당 화면 3.8~4.3%로 커서, 같은 손떨림이 4배로 보여요.
+ *   게다가 손이 카메라 아래 가장자리에 걸쳐 랜드마크가 흔들리고 일부가 잘려요.
+ * - 그래서 화면 0.62 아래로 내려갈수록 **데드 밴드를 넓히고(0.75% → 1.65%) 붙잡는 문턱을 낮추고
+ *   (minCut 1.05 → 0.58) 재출발 문턱을 올려(1.40 → 1.80)** 그 자리에 묵직하게 서요.
+ *   크게 옮길 때의 '따라잡기'(CATCH_CUT)는 그대로라 내려가고 올라오는 건 답답하지 않아요.
  */
 final class CursorFilter {
     /** 데드 밴드: 카메라 높이의 0.75% (640×480 이면 약 4px) — 이 안의 떨림은 커서에 닿지 않아요 */
@@ -33,6 +40,15 @@ final class CursorFilter {
     /** 잠금에서 풀린 직후 이만큼은 조금 더 열어 둬요 (0.1초) */
     static final long RELEASE_MS = 100L;
     static final float RELEASE_CUT = 5.0f;
+    // 🪜 (v1.0.14) 화면 하단(독 근처)일수록 더 묵직하게 — 하단에서만 점진적으로
+    /** 하단에서 넓히는 데드 밴드 배수 (0.75% → 1.65%) */
+    static final float DEEP_DEAD = 1.20f;
+    /** 하단에서 낮추는 붙잡기 문턱 배수: minCut 1.05 → 0.58 (0.45만큼 깎아요) */
+    static final float DEEP_CUT = 0.45f;
+    /** 하단에서 줄이는 속도 반응(0.25배) — 천천히 조준할 때 더 무겁게 */
+    static final float DEEP_BETA = 0.25f;
+    /** 하단에서 늘리는 재출발 문턱 (1.40 → 1.80) — 손떨림에 잠금이 풀리지 않게 */
+    static final float DEEP_RELEASE = 0.40f;
 
     private float minCut;
     private float beta;
@@ -45,11 +61,23 @@ final class CursorFilter {
     private long releasedAt = 0;      // 잠금에서 막 풀린 때
     private boolean rest = true;
     private boolean dragging = false;
+    private float deep = 0;           // 0 = 보통 · 1 = 화면 바닥(독)
 
     CursorFilter(float minCutIn, float betaIn) { minCut = minCutIn; beta = betaIn; }
 
     /** 화면 모양·끄는 상태가 바뀌면 무게만 조절해요 (커서 자리는 그대로) */
     void set(float minCutIn, float betaIn) { minCut = minCutIn; beta = betaIn; }
+
+    /** 🪜 (v1.0.14) 지금 커서가 화면 아래쪽 어디쯤인가 (0 = 0.62 위 · 1 = 바닥) — 내려갈수록 무겁게 */
+    void setDeep(float k) { deep = k < 0 ? 0 : (k > 1 ? 1 : k); }
+
+    float deep() { return deep; }
+
+    /** 지금 적용되는 데드 밴드 (카메라 비율) — 하단일수록 넓어요 */
+    private float deadNow() { return DEAD * (1f + DEEP_DEAD * deep); }
+
+    /** 잠긴 자리에서 다시 움직이기 시작하는 문턱 배수 — 하단일수록 커요 */
+    private float releaseNow() { return RELEASE + DEEP_RELEASE * deep; }
 
     /** 끄는 동안은 묵직함을 풀고 1:1로 붙여요 (화면을 미는 손가락은 늦으면 안 돼요) */
     void setDragging(boolean on) {
@@ -92,7 +120,8 @@ final class CursorFilter {
         }
 
         float d = Math.abs(v - x);
-        if (d <= DEAD) {
+        float dead = deadNow();
+        if (d <= dead) {
             if (stillSince == 0) stillSince = now;
             if (!rest && now - stillSince >= REST_MS) { rest = true; dx = 0; releasedAt = 0; }
         } else {
@@ -100,7 +129,7 @@ final class CursorFilter {
         }
         if (rest) {
             // 잠긴 채 버텨요: 눈에 보이는 떨림 0
-            if (d > DEAD * RELEASE) { rest = false; releasedAt = now; }   // 곧바로 풀려요
+            if (d > dead * releaseNow()) { rest = false; releasedAt = now; }   // 곧바로 풀려요
             else {
                 // 닻을 천천히 '느린 평균' 자리로 내려요: 어느 한 프레임(튐)에 붙어 있다가
                 // 나중에 한꺼번에 밀려나는 일이 없어요 (가만히 멈추면 조용히 안착).
@@ -113,7 +142,7 @@ final class CursorFilter {
         float sp = (v - lastRaw) / dt;
         lastRaw = v;
         dx += a(1f, dt) * (sp - dx);
-        float cut = minCut + beta * Math.abs(dx);
+        float cut = minCut * (1f - DEEP_CUT * deep) + beta * (1f - DEEP_BETA * deep) * Math.abs(dx);
         // 🏃 크게 옮겼거나 잠금에서 막 풀렸으면 문을 확 열어요: 묵직함 때문에 뒤늦게 끌려오지 않게
         if (d > CATCH) cut = Math.max(cut, CATCH_CUT);
         else if (releasedAt != 0 && now - releasedAt <= RELEASE_MS) cut = Math.max(cut, RELEASE_CUT);

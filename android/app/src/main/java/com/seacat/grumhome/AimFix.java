@@ -17,6 +17,12 @@ package com.seacat.grumhome;
  *   가만히 대고 있을 때의 손떨림(±0.25%)은 이 문턱을 못 넘어서 보정이 흐르지 않아요 → 커서가 미끄러지지 않아요.
  * - 처음 한 번은 바로 적용해서, 손을 켜자마자 자리가 맞아요. 손을 놓쳤다 다시 잡으면(reset) 새로 재요.
  * - 보정 크기는 {@link HandMap#clampFix}로 묶어(카메라의 ±22%) 한쪽으로 쏠려 반대쪽 끝에 못 닿는 일이 없어요.
+ *
+ * v1.0.14: 화면 **하단(독 근처)**에서는 한 번 배운 보정을 그대로 **굳혀** 둬요.
+ * - 하단은 매핑이 4배로 늘고 손이 카메라 아래 가장자리에 걸려 검지·엄지 랜드마크가 흔들려요.
+ *   그때마다 보정을 다시 재면 커서가 아래에서 미세하게 흘러 '정확도가 떨어져' 보여요.
+ *   → 하단에서는 다시 재지 않고, 손을 위로 올려 편하게 가리킬 때만 새로 재요.
+ *   (처음 한 번은 하단이어도 재요 — 보정이 0으로 남아 커서가 처지는 일이 없게)
  */
 final class AimFix {
     /** 이만큼(카메라 1.2%) 벗어나야 '손이 움직였다'로 봐요 — 손떨림(±0.25%)은 못 넘어요 */
@@ -52,6 +58,13 @@ final class AimFix {
      * @param locked 클릭·끌기처럼 커서를 잠가야 하는 중인가
      */
     void update(float[] s, float thX, float thY, float di, boolean idxExt, boolean locked) {
+        update(s, thX, thY, di, idxExt, locked, false);
+    }
+
+    /**
+     * @param bottom 화면 하단(독 근처)인가 — 그 자리에서는 한 번 배운 보정을 굳혀 둬요
+     */
+    void update(float[] s, float thX, float thY, float di, boolean idxExt, boolean locked, boolean bottom) {
         if (Float.isNaN(stillX)) { stillX = thX; stillY = thY; lastDx = 0; lastDy = 0; }
         else {
             lastDx = thX - stillX;
@@ -60,6 +73,7 @@ final class AimFix {
             else { stillX += lastDx * STILL_ALPHA; stillY += lastDy * STILL_ALPHA; }      // 가만히 있으면 닻이 따라붙어요
         }
         if (locked || !idxExt) return;                                // 검지가 굽었거나 붙였으면 얼려요
+        if (bottom && on) return;                                     // 화면 하단에서는 배운 보정 그대로 (흐르지 않게)
         if (di < (on ? HandMap.AIM_MIN_SEP : HandMap.AIM_MIN_SEP_FIRST)) return;
         float wantX = HandMap.clampFix(HandMap.indexX(s) - thX);
         float wantY = HandMap.clampFix(HandMap.indexY(s) - thY);
