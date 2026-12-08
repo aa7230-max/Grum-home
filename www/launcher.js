@@ -6351,7 +6351,7 @@
         }
         // 🏓 네온 패들 (손을 대면 밝게, 쉬고 있으면 아주 은은하게)
         const p = this.pad, half = p.w / 2, y = p.y;
-        const a = this.active() ? .55 + .40 * p.glow : .14 + .10 * p.glow;
+        const a = this.active() ? .55 + .40 * p.glow : .24 + .12 * p.glow;
         g.save();
         g.globalCompositeOperation = 'lighter';
         g.lineCap = 'round';
