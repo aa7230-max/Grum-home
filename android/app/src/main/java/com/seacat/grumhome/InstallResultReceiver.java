@@ -27,16 +27,27 @@ public class InstallResultReceiver extends BroadcastReceiver {
                 wanted = c.getSharedPreferences("grum_overlay", Context.MODE_PRIVATE).getBoolean("restartAfterUpdate", false);
                 c.getSharedPreferences("grum_overlay", Context.MODE_PRIVATE).edit().putBoolean("restartAfterUpdate", false).apply();
             } catch (Throwable ignored) { }
-            String acc = GrumAgentService.accState(c);
-            if (AccState.ON.equals(acc)) {
-                if (wanted) {
-                    try { androidx.core.content.ContextCompat.startForegroundService(c, new Intent(c, OverlayService.class).setAction(OverlayService.ACTION_HAND).putExtra("on", true)); }
-                    catch (Throwable e) { /* 백그라운드 시작이 막히면 앱을 열 때 다시 켜요 */ }
-                }
-            } else if (AccState.STALE.equals(acc)) {
-                // 켜져 있다고 적혀 있는데 붙지 않은 상태 — 말없이 두면 '고장'으로 보여요
-                tellStale(c);
-            }
+            String pre = AccState.classify(GrumAgentService.settingsEnabled(c), GrumAgentService.isOn());
+            if (AccState.OFF.equals(pre)) return;          // 아예 꺼져 있으면 알릴 것도, 켤 것도 없어요
+            // ⏳ 덮어 설치 직후에는 시스템이 곧 다시 붙여 주는 경우가 많아요.
+            //    6초까지 기다려 보고, **그때도** 안 붙었을 때만 '껐다 켜기'를 안내해요 (거짓 경보 방지).
+            final boolean restart = wanted;
+            final PendingResult pr = goAsync();
+            final Context app = c.getApplicationContext();
+            new Thread(() -> {
+                try {
+                    if (GrumAgentService.waitForBind(app, 6000L)) {
+                        if (restart) {
+                            try {
+                                androidx.core.content.ContextCompat.startForegroundService(app,
+                                        new Intent(app, OverlayService.class).setAction(OverlayService.ACTION_HAND).putExtra("on", true));
+                            } catch (Throwable ignored) { /* 백그라운드 시작이 막히면 앱을 열 때 다시 켜요 */ }
+                        }
+                    } else {
+                        tellStale(app);
+                    }
+                } finally { try { pr.finish(); } catch (Throwable ignored) { } }
+            }, "grum-after-update").start();
             return;
         }
         int st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -1);

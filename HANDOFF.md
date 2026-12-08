@@ -59,7 +59,7 @@
 - `test/v118_check.py` **27항목** — 412×892·884×730: `grumClickAt` 이 ⚙·독 아이콘(12px 빗나가도 자석)을 직접 누름·빈 곳은 폰으로 넘김·`grumFlip` 다음/이전 장·가로 휠로 안 넘어감·v1.0.18 표기·♿ 안내 줄·새 제스처 안내·🔒 고정·콘솔 오류 0·가로 넘침 0.
   기존 `check.py`·`native_check.py`·`touch_check.py`·`settings_check.py`·`v116_check.py`(18)·`v117_check.py`(16) 도 통과.
   스크린샷 `downloads/v118-412.png`·`v118-pad.png`·`v118-settings-412.png`.
-- APK: versionCode **18** · versionName **1.0.18** · 27,959,403 B · sha256 `57f4971f…d14827f` · 서명 열쇠 `391c2800…083d10`(v1.0.1~17 과 동일 → 덮어 설치).
+- APK: versionCode **18** · versionName **1.0.18** · 27,959,403 B · sha256 `f28cdbcc…d765176` · 서명 열쇠 `391c2800…083d10`(v1.0.1~17 과 동일 → 덮어 설치).
 
 ## v1.0.17 (2026-12-09)
 

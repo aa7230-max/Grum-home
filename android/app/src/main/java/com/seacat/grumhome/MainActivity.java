@@ -122,8 +122,14 @@ public class MainActivity extends BridgeActivity {
         super.onResume();
         inst = this; launcherActive = true;
         GrumWidgetPlugin.onAppStart(this);
-        // ♿ 덮어 설치 뒤 '설정은 켜졌는데 연결이 끊긴' 상태면 한 번 알려 줘요 (말없이 클릭만 안 되면 알 수 없어요)
-        try { if (AccState.STALE.equals(GrumAgentService.accState(this))) accNoticeSoon(); } catch (Throwable ignored) { }
+        // ♿ 덮어 설치 뒤 '설정은 켜졌는데 연결이 끊긴' 상태면 한 번 알려 줘요.
+        //   (재바인딩이 조금 늦을 수 있으니 2.5초 기다렸다가 **그때도** 끊겨 있을 때만 — 거짓 경보 방지)
+        try {
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                try { if (AccState.STALE.equals(GrumAgentService.accState(MainActivity.this))) accNoticeSoon(); }
+                catch (Throwable ignored) { }
+            }, 2500L);
+        } catch (Throwable ignored) { }
     }
     @Override public void onPause() { launcherActive = false; super.onPause(); }
 
