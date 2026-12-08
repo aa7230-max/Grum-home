@@ -70,12 +70,12 @@ import java.util.List;
  * - 배터리: 손이 움직이거나 핀치 중일 때만 1초에 약 30번 보고, 손이 멈추면 15번, 안 보이면 6번으로 줄여요.
  *   5분 동안 손이 안 보이면 스스로 꺼져요.
  * - 화면 모양(펼친 Z 폴드 / 접힌 바)에 따라 커서 감도와 자석 반경을 스스로 맞춰요.
- * - 카메라 화면 가운데만(가장자리 여백 16~20%씩 크롭) 폰 화면 0~100%로 매핑해요. 손을 조금만 움직이거나
- *   멀리서 작게 비춰도 화면 구석까지 닿고, 손이 프레임 가장자리로 가서 놓치는 일이 줄어요.
- *   (v1.0.6) 아래쪽은 여백을 조금 더 넓히고(20%) 아래로 살짝 늘여, 화면 맨 아랫단·독까지 손이 닿아요.
- *   (v1.0.10) 아래 여백을 14%로 좁혀 손을 조금만 내려도 독·내비게이션까지 100% 닿고, 화면 아래 40%는 2배 기울기로
- *   늘여 팔을 걸친 자세에서도 닿아요. 느릴 때의 감쇠를 더 세게(묵직) 하고 데드존을 넓혀 커서가 떨지 않아요
- *   (실제 손가락으로 누르는 느낌 · 자석 틱/클릭 진동 · 클릭 리플은 OverlayService 가 그려요).
+ * - 카메라 화면 가운데만(좌우 16% 크롭) 폰 화면 0~100%로 매핑해요. 손을 조금만 움직여도 화면 양 끝에 닿아요.
+ *   (v1.0.11) 세로는 HandMap 의 구간표로 매핑해요 — 카메라 세로 54%에서 화면 0.88(독), 56%에서 0.97, 60%에서 바닥.
+ *   팔을 편하게 든 자세에서 손끝을 조금만 내려도 고정 바(독)가 있는 앱의 맨 아랫줄까지 100% 닿고, 위쪽은 예전과 같아요.
+ *   (v1.0.11) 커서 거르기는 화면 좌표가 아니라 손 좌표에서(CursorFilter: 무거운 minCut · 0.6% 데드 밴드 · 정지 잠금).
+ *   가만히 대고 있으면 커서가 한 점에 잠겨 바들바들 떨지 않고, 빠르게 지나갈 때만 지체 없이 따라와요
+ *   (자석 틱/클릭 진동 · 클릭 리플은 OverlayService 가 그려요).
  * - (v1.0.6) ⏸ 엄지+중지 클러치: 엄지와 중지를 맞대고 있는 동안은 커서를 멈춰요. 쓸어넘긴 뒤 손을
  *   되돌릴 때 반대로 다시 쓸리는 일이 없고, 되돌린 자리에서 떼면 거기서부터 다시 움직여요.
  * - (v1.0.6) ✊ 클릭은 주먹을 쥐기 0.17초 전에 가리키던 자리에 잠가요(손끝이 말려도 아래로 밀리지 않아요).
@@ -134,10 +134,10 @@ public class HandSwipe {
     private static final long THUMB_DOWN_COOLDOWN_MS = 900;
     private static final long WINDOW_MS = 380;             // 휘젓기를 재는 시간
     private static final long COOLDOWN_MS = 600;            // 넘기기 사이 쉬는 시간 (800 → 600: 연달아 넘기기 답답하지 않게)
-    // 집기: 엄지·검지가 '확실히' 붙을 때만 잡아요. 엄지가 중지 쪽에 가까우면 잡기가 아니에요(오작동 방지)
-    private static final float PINCH_ON = 0.23f, PINCH_OFF = 0.27f;   // 엄지·검지 (떼는 순간 바로 풀리게 좁혀요)
-    private static final float PINCH_REL_MIN = 0.18f, PINCH_REL = 1.45f; // 붙였던 손가락이 이만큼 벌어지기 시작하면 바로 뗀 것으로 봐요
-    private static final float PINCH_LOCK = 0.34f;         // 엄지·검지·중지가 이만큼 가까워지면 커서를 잠가요(오므릴 때 밀림 방지)
+    // 집기: 엄지·검지가 '확실히' 붙을 때만 잡아요.
+    //   v1.0.11: 문턱은 PinchGate 가 손바닥 크기로 나눈 3D 거리에 이중 문턱(ON 0.25 / OFF 0.40 / SURE 0.55)으로 판단해요.
+    //   손을 기울이거나 멀어져도 같은 '손 기준' 거리라 헛클릭·헛해제가 줄어요.
+    private static final long PINCH_LOCK_AGO_MS = 170;     // 접촉 순간 커서를 0.17초 전 자리에 잠그기 (오므리며 밀리는 문제)
     private static final long BACK_COOLDOWN_MS = 900;      // 손등 뒤집기 뒤 쉬는 시간 (550 → 900: 전환 구간에서 두 번 가지 않게)
     private static final long VOICE_HOLD_MS = 150;         // ✌️ 브이 유지 = 음성인식 (180 → 150: 카톡·구름 앱에서 바로)
     private static final long VOICE_COOLDOWN_MS = 700;
@@ -162,11 +162,10 @@ public class HandSwipe {
     // ✋ v10: 얼굴·배경 오인 차단 · 직접 만지는 동안 일시정지
     private static final int STABLE_FRAMES = 3;            // 진짜 손이 이만큼(약 0.1초) 연속 보여야 클릭·제스처를 허용
     // ⏸ 엄지+중지 클러치 (v1.0.6): 맞대고 있는 동안 커서·쓸어넘기기를 멈춰요 (연속 쓸어넘기기의 원점 복귀)
-    private static final float CLUTCH_ON = 0.21f, CLUTCH_OFF = 0.30f;   // 붙임/떼는 문턱 (히스테리시스)
+    private static final float CLUTCH_ON = 0.24f, CLUTCH_OFF = 0.33f;   // 붙임/떼는 문턱 (히스테리시스 · 손바닥 크기 기준)
     private static final long CLUTCH_ECHO_MS = 90;         // 붙인 채 흔들려도 풀리지 않게
     // ✊ 클릭은 쥐기 직전(150~200ms)에 가리키던 자리에 잠가요 (손끝이 말려 아래로 밀리는 문제)
-    private static final long FIST_LOCK_AGO_MS = 170;
-    // 👆 클릭 방식: 0 = 주먹+엄지·검지(둘 다), 1 = 주먹만, 2 = 엄지·검지만 (🎯 설정에서 바꿔요)
+    private static final long FIST_LOCK_AGO_MS = 170;    // 👆 클릭 방식: 0 = 주먹+엄지·검지(둘 다), 1 = 주먹만, 2 = 엄지·검지만 (🎯 설정에서 바꿔요)
     private static final long DPINCH_MS = 500;             // 엄지·검지 두 번 톡톡 = 더블 클릭으로 봐요
     private static final float HANDED_MIN = 0.62f;         // 왼손/오른손을 가릴 만한 확신 (얼굴·그림자를 손으로 보지 않게)
     private static final float HANDED_MIN_DARK = 0.50f;    // 어두운 곳에서도 최소 이만큼은 돼야 손이에요
@@ -496,33 +495,17 @@ public class HandSwipe {
     }
 
     // ───────── 손 → 커서 · 누르기 · 끌기 · 휘젓기 ─────────
-    // 손떨림 거르기(One Euro): 천천히 조준할 땐 묵직하게 잡고, 빠르게 움직일 때만 즉시 따라와요 (적응형 감쇠)
-    private static final class Euro {
-        float minCut, beta, dead = 0f; float x = Float.NaN, dx = 0; long t = 0;
-        Euro(float m, float b) { minCut = m; beta = b; }
-        Euro(float m, float b, float d) { minCut = m; beta = b; dead = d; }
-        void set(float m, float b) { minCut = m; beta = b; }   // 화면 모양이 바뀌면 부드러움만 조절(위치는 그대로)
-        static float a(float cut, float dt) { return 1f / (1f + 1f / (6.2832f * cut * dt)); }
-        float f(float v, long now) {
-            if (Float.isNaN(x)) { x = v; t = now; return v; }
-            float dt = Math.max(0.01f, (now - t) / 1000f); t = now;
-            float d = (v - x) / dt; dx += a(1f, dt) * (d - dx);
-            // 천천히 조준할 때의 손떨림은 문턱 안이면 그대로 둬요: 커서가 가볍게 떨지 않아요
-            float target = (dead > 0f && Math.abs(v - x) < dead) ? x : v;
-            x += a(minCut + beta * Math.abs(dx), dt) * (target - x);
-            return x;
-        }
-        void reset() { x = Float.NaN; dx = 0; }
-    }
-    // minCut 낮음 = 느리게 움직일 때 강하게 붙잡아 묵직, beta 높음 = 빠를 때 지체 없이 따라옴
-    // v1.0.10: 실제 손가락으로 화면을 '묵직하게' 누르는 느낌이 나도록 느릴 때의 붙잡음을 더 세게(minCut↓),
-    //   대신 빠르게 지나갈 때는 지체 없이 따라오게(beta↑) 했어요. 데드존도 조금 넓혀(0.30% ≈ 6px)
-    //   가만히 있을 때 커서가 바들바들 떨지 않고 한 자리에 무게 있게 잠겨요.
-    private final Euro fx = new Euro(1.35f, 5.2f, 0.0030f), fy = new Euro(1.35f, 5.2f, 0.0030f);
+    // 🖐️ 손떨림 거르기 = CursorFilter (원유로필터 + 데드 밴드 + 정지 잠금)
+    //   v1.0.11: 화면 좌표가 아니라 **손(카메라) 좌표**에서 거른 뒤 매핑해요. 아래쪽 매핑이 2~4배 늘어나는데
+    //   화면 좌표에서 거르면 손떨림도 같이 커져서, 같은 세기로 흔들려도 화면 아래(독)에서 더 크게 떨렸어요.
+    //   정지 잠금 덕분에 가만히 대고 있으면 커서가 한 점에 '딱' 붙어 바들바들 떨지 않아요.
+    //   minCut 낮음 = 느리게 조준할 때 강하게 붙잡아 묵직, beta 높음 = 빠를 때 지체 없이 따라옴
+    private final CursorFilter fx = new CursorFilter(0.75f, 5.8f), fy = new CursorFilter(0.75f, 5.8f);
     /** 끄는 동안(손가락이 화면을 미는 동안)은 1:1로 즉시 따라오게, 놓거나 조준할 땐 묵직하게 */
     private void filterFor(boolean dragging) {
-        if (dragging) { fx.set(16f, 0.4f); fy.set(16f, 0.4f); }
-        else { float m = bigScreen ? 1.55f : 1.25f, b = bigScreen ? 5.4f : 4.9f; fx.set(m, b); fy.set(m, b); }
+        if (dragging) { fx.set(CursorFilter.DRAG_CUT, 0.4f); fy.set(CursorFilter.DRAG_CUT, 0.4f); }
+        else { float m = bigScreen ? 0.86f : 0.75f, b = bigScreen ? 6.4f : 5.8f; fx.set(m, b); fy.set(m, b); }
+        fx.setDragging(dragging); fy.setDragging(dragging);
     }
     private boolean idxDown = false;
     private long dragT0 = 0;
@@ -531,7 +514,10 @@ public class HandSwipe {
     private float cx = 0.5f, cy = 0.5f, lastRx = 0.5f, lastRy = 0.5f;
     private final ArrayDeque<float[]> curHist = new ArrayDeque<>();   // {t, x, y} 최근 커서 자리 (주먹·핀치가 시작되기 직전 자리를 찾기 위해)
     private boolean liveDrag = false, pinchConsumed = false;
-    private float minPinchDi = 1f;                 // 핀치를 시작한 뒤 가장 가까웠던 거리 (상대적 해제 감지)
+    // 🤏 엄지-검지 접촉 판정: 손바닥 크기로 나눈 3D 거리 + 이중 문턱 (PinchGate 가 계산해요)
+    private final PinchGate pinch = new PinchGate();
+    private final float[] pts63 = new float[63];    // 이번 프레임 21개 랜드마크(x,y,z)를 편 것
+    private float pinDelX = 0, pinDelY = 0;         // 접촉 순간 커서를 잠근 자리와 지금 자리의 차 (끌 때 튀지 않게)
     private int dragAxis = 0;                      // 끌기 방향: 0 = 아직 모름, 1 = 세로, 2 = 가로, 3 = 자유(원 그리기)
     private float dragAng = Float.NaN, dragTurn = 0;   // 손이 돈 각도 누적 (원 그리기 감지)
     // 손등 뒤집기(뒤로 가기)
@@ -599,33 +585,11 @@ public class HandSwipe {
     private volatile boolean bigScreen = false;
     private long lastModeAt = 0;
 
-    // 카메라 화면 가운데만(가장자리 여백 16~20% 크롭) 움직여도 화면 끝까지 닿아요.
-    // v1.0.6: 아래쪽 여백을 20%로 조금 더 넓히고(손이 조금만 내려가도 맨 아래까지) 아래로 살짝 늘려요.
-    //   손을 조금만 움직이거나 멀리서 비춰도 화면 구석(특히 하단 독·네비게이션)까지 여유롭게 닿아요.
-    private static final float MAP_PAD = 0.16f;          // 좌우 여백 16%
-    // v1.0.10: 아래쪽 여백을 20% → 14%로 좁히고 아래로 14% 더 늘여, 손이 조금만 내려가도 화면 맨 아랫단까지 닿아요
-    private static final float MAP_PAD_Y = 0.14f;         // 위아래 여백 14% (아래 끝까지 닿게)
-    private static final float MAP_REACH_Y = 1.14f;       // 세로로 14% 더 늘여 맨 아래·맨 위까지
-    private static final float MAP_GAMMA_Y = 0.92f;       // 아래쪽으로 아주 살짝 치우치게(엄지·손끝이 아래에 머물러요)
-    // 🕳 아래 도달 보조: 화면 아래 40%는 손 움직임의 마지막 20%로 닿아요(독·내비게이션까지 100%)
-    private static final float REACH_KNEE = 0.60f, REACH_GAIN = 2.0f;
-    private static float span(float v) { return spanPad(v, MAP_PAD); }
-    private static float spanPad(float v, float pad) { float r = (v - pad) / (1f - 2f * pad); return r < 0 ? 0 : (r > 1 ? 1 : r); }
-    /** 커서 x: 좌우 16% 크롭 */
-    private float spanX(float v) { return spanPad(v, MAP_PAD); }
-    /** 커서 y: 위아래 14% 크롭 + 아래로 14% 늘임 + 아래쪽 가속 (화면 맨 아랫단·독까지 손이 닿게) */
-    private float spanY(float v) {
-        float r = spanPad(v, MAP_PAD_Y);
-        r = 0.5f + (r - 0.5f) * MAP_REACH_Y;
-        if (r < 0f) r = 0f; else if (r > 1f) r = 1f;
-        double g = Math.pow(r, MAP_GAMMA_Y);
-        r = (float) (g < 0 ? 0 : (g > 1 ? 1 : g));
-        // ⬇ v1.0.10 아래 도달 보조: 무릎(0.60) 아래로는 2배 기울기로 늘여, 손을 카메라 아래끝까지
-        //   내리지 못하는 자세(책상·무릎에 팔을 건 자세)에서도 하단 독·내비게이션 위까지 100% 닿아요.
-        //   화면 위쪽(0~60%)은 그대로라 조준 감각은 예전과 같아요.
-        if (r > REACH_KNEE) r = REACH_KNEE + (r - REACH_KNEE) * REACH_GAIN;
-        return r > 1f ? 1f : r;
-    }
+    // 🗺️ 커서 매핑 = HandMap (카메라 0~1 → 화면 0~1)
+    //   v1.0.11: 세로를 구간표로 바꿔, 팔을 편하게 든 자세에서 손끝이 카메라 세로 54~60%만 내려와도
+    //   화면 맨 아랫단(독 중앙~하단, 화면 0.96)까지 닿아요. 위쪽은 예전과 비슷해 조준 감각이 그대로예요.
+    private static float spanX(float v) { return HandMap.x(v); }
+    private static float spanY(float v) { return HandMap.y(v); }
     private static float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
     /** 화면이 넓으면(펼친 폴드) 조금 더 크게, 좁으면(접힌 바) 조금 더 곱게 움직여요 */
     private float screenGain() { return bigScreen ? 1.10f : 1.03f; }   // 1.0보다 조금 커야 매핑한 끝까지 실제 화면 끝에 닿아요
@@ -729,9 +693,17 @@ public class HandSwipe {
             frameGap = GAP_STILL;                               // 화면을 만지고 있을 땐 카메라도 천천히 (배터리)
             return;
         }
-        // 3D(z) 거리는 손이 비스듬할 때 부풀어서 핀치가 늦게 풀려요: 2D 거리를 기본으로, 3D는 2D의 1.25배까지만 반영해요
-        float di = pinchDist(p.get(4), p.get(8), size);   // 엄지·검지
-        float dm = pinchDist(p.get(4), p.get(12), size);  // 엄지·중지
+        // 🤏 엄지-검지 접촉: MediaPipe 21점 3D를 '손바닥 크기'로 나눈 거리로 봐요 (PinchGate).
+        //   접촉 직전 프레임들을 조금씩 섞어(이동 평균) 한 프레임 튐에 클릭이 새지 않게 하고,
+        //   붙는 문턱과 떼는 문턱을 따로 두어(히스테리시스) 손끝이 떨려도 깜빡이지 않아요.
+        for (int k = 0; k < 21; k++) {
+            NormalizedLandmark q = p.get(k);
+            pts63[k * 3] = q.x(); pts63[k * 3 + 1] = q.y(); pts63[k * 3 + 2] = q.z();
+        }
+        boolean pinchNow = pinch.update(pts63, now);
+        float palmSize = pinch.palm();
+        float di = PinchGate.pair(pts63, 4, 8, palmSize);    // 엄지·검지 (손 기준 거리)
+        float dm = PinchGate.pair(pts63, 4, 12, palmSize);   // 엄지·중지
 
         // 손가락을 폈는지 접었는지 먼저 봐요: 주먹일 때 엄지가 검지·중지를 스쳐 클릭이 새는 걸 막아요
         // v9: 프레임마다 조금씩 섞어 스무딩하고, 펴짐/접힘 문턱을 다르게 둬요(히스테리시스): 손 각도가 애매해도 깜빡이지 않아요
@@ -824,17 +796,20 @@ public class HandSwipe {
         boolean typing = !lifted && (p.get(0).y() > 0.955f || tipY > 0.94f);   // 0.86/0.82 → 0.955/0.94: 일반 손 위치는 막지 않아요
 
         // 커서 = 검지 끝마디(DIP~TIP). 실제 손끝이 가리키는 곳에 정확히 맞춰요
-        // 핀치가 시작되는 구간(di < 0.30)에서는 커서를 잠가요: 엄지·검지를 오므리며 클릭 위치가 밀리지 않게
-        boolean nearPinch = di < PINCH_LOCK || dm < PINCH_LOCK;
+        // 접촉이 가까워지는 구간(손 기준 0.55 안)에서는 커서를 잠가요: 엄지·검지를 오므리며 클릭 위치가 밀리지 않게
+        boolean nearPinch = pinch.isNear() || dm < PinchGate.APPROACH;
         float ix = p.get(8).x() * 0.85f + p.get(7).x() * 0.15f, iy = p.get(8).y() * 0.85f + p.get(7).y() * 0.15f;
         // 집는 동안(끌기)은 검지 끝 대신 엄지·검지 가운데를 따라가요: 맞닿은 손끝은 서로 가려 흔들리는데, 둘의 가운데는 안정적이에요.
         // 집는 순간의 차이(pinOff)를 더해 커서가 튀지 않게 이어 붙여요
         float qx = (p.get(4).x() + p.get(8).x()) * 0.5f, qy = (p.get(4).y() + p.get(8).y()) * 0.5f;
-        float rx = spanX(idxDown ? qx + pinOffX : ix), ry = spanY(idxDown ? qy + pinOffY : iy);
-        // 빠를 때만 20ms쯤 앞을 미리 그려요(카메라·모델 지연 보정): 손가락에 초점이 붙어 다니는 느낌
-        float nx = tune(fx.f(rx, now) + lead(fx), true), ny = tune(fy.f(ry, now) + lead(fy), false);
-        boolean moving = Math.hypot(rx - lastRx, ry - lastRy) > 0.004f;
-        lastRx = rx; lastRy = ry;
+        // 🖐️ v1.0.11: 거르기는 화면 좌표가 아니라 **손 좌표**에서 (매핑이 아래쪽에서 2~4배 늘어나 손떨림도 같이 커지는 걸 막아요)
+        float rawX = idxDown ? qx + pinOffX : ix, rawY = idxDown ? qy + pinOffY : iy;
+        float sx = fx.f(rawX, now) + fx.lead(), sy = fy.f(rawY, now) + fy.lead();
+        // 붙잡은 자리와 지금 자리의 차(pinDel)를 더해, 끌 때 커서가 튀지 않고 그 자리에서 이어져요
+        float nx = clamp01(tune(spanX(sx), true) + (idxDown ? pinDelX : 0f));
+        float ny = clamp01(tune(spanY(sy), false) + (idxDown ? pinDelY : 0f));
+        boolean moving = Math.hypot(rawX - lastRx, rawY - lastRy) > 0.0025f;
+        lastRx = rawX; lastRy = rawY;
         if (moving) lastMoveAt = now;
 
         // 손 속도 (자석 예측과 떼는 순간 관성에 써요)
@@ -919,7 +894,7 @@ public class HandSwipe {
             // 손목 각도(손목→중지 뿌리): 문고리처럼 돌린 것도 알아봐요
             float ga = (float) Math.atan2(p.get(9).y() - p.get(0).y(), p.get(9).x() - p.get(0).x());
             if (!grabOn) { grabOn = true; grabX0 = gpx; grabY0 = gpy; grabA0 = ga; grabT0 = now; }
-            if (idxDown) { idxDown = false; dragAxis = 0; minPinchDi = 1f; liveDrag = false; filterFor(false); }   // 그랩 중엔 클릭·끌기가 없어요
+            if (idxDown) { idxDown = false; dragAxis = 0; liveDrag = false; filterFor(false); }   // 그랩 중엔 클릭·끌기가 없어요
             pinchConsumed = false;
             float gdx = gpx - grabX0, gdy = gpy - grabY0;
             float gda = ga - grabA0;
@@ -952,20 +927,9 @@ public class HandSwipe {
         // 🤏 잡기: 엄지·검지가 '확실히' 붙으면 잡아요. (엄지·중지 클릭은 없앴어요: 주먹 클릭으로 대신해서 간섭이 없어요)
         //    ⌨️ 키보드 위에서는 잡아끌기·클릭을 시작하지 않아요: 자판을 밀거나 누르지 않게
         boolean keyZone = onKeyboard(cy);
-        // 떼는 판정은 '붙였던 때보다 손가락이 벌어지기 시작했나'로 봐요: 깊이 노이즈로 몇 프레임 늦게 풀리는 일이 없어요
-        if (idxDown) minPinchDi = Math.min(minPinchDi, di);
-        float relOff = Math.max(PINCH_REL_MIN, minPinchDi * PINCH_REL);
-        boolean pIdx;
-        if (idxDown) {
-            // 끄는 중엔 손이 움직여 랜드마크가 흔들려요: 확실히 벌렸으면(PINCH_SURE_OFF) 바로, 애매하면 2프레임 연속일 때만 뗀 것으로 봐요.
-            // 중지가 엄지 쪽으로 다가와도 '확실히 더 가까울 때'만 풀어요 (끌기 도중 끊김 방지)
-            boolean hold = di < PINCH_OFF && di < relOff && !(dm < di * 0.80f);
-            if (hold) relFrames = 0; else relFrames++;
-            pIdx = hold || (relFrames < 2 && di < PINCH_SURE_OFF);
-        } else {
-            relFrames = 0;
-            pIdx = di < PINCH_ON && di < dm * 0.80f;
-        }
+        // 붙음/풀림은 PinchGate 가 손바닥 크기로 나눈 3D 거리와 이중 문턱으로 판단해요 (여기서는 결과만 써요).
+        //   중지가 엄지 쪽으로 다가오는 '클러치' 순간에는 엄지-검지 거리가 벌어져 보여도 놓지 않아요 (끌기 도중 끊김 방지)
+        boolean pIdx = pinchNow || (idxDown && dm < Math.max(0.30f, di * 0.80f));
         if (fistNow) pIdx = false;
         if (maybeGrab) pIdx = false;   // 그랩은 엄지·검지가 붙어도 클릭이 아니에요
 
@@ -974,8 +938,14 @@ public class HandSwipe {
         if (!pIdx) pinchConsumed = false;
         // 엄지·검지 붙임 = 잡기 (화면을 꾹 누른 느낌: 진동 + 미니맵 표시 + 커서 눌림 링)
         if (!idxDown && pIdx && !pinchConsumed && allowTouch && ready && !keyZone) {
-            idxDown = true; minPinchDi = di; dragAxis = 0; dragAng = Float.NaN; dragTurn = 0; dragT0 = now; dragX0 = cx; dragY0 = cy; dragMoved = 0; liveDrag = false;
-            pinOffX = ix - qx; pinOffY = iy - qy; relFrames = 0;   // 다음 프레임부터 커서는 엄지·검지 가운데를 따라가요 (위치는 그대로 이어서)
+            // 👆 접촉이 확인된 순간, 커서를 '손끝을 오므리기 직전(0.17초 전)' 자리에 잠가요.
+            //    엄지·검지가 서로 닿으며 검지가 안쪽·아래로 말려 클릭이 빗나가던 문제를 원천 차단해요.
+            //    (0.17초 전 자리가 너무 멀면 지금 자리를 그대로 써요: 손을 크게 휘저은 직후의 튐 방지)
+            float[] anchor = pointAgo(now, PINCH_LOCK_AGO_MS);
+            if (anchor != null && Math.hypot(anchor[0] - cx, anchor[1] - cy) < 0.10f) { cx = anchor[0]; cy = anchor[1]; }
+            idxDown = true; dragAxis = 0; dragAng = Float.NaN; dragTurn = 0; dragT0 = now; dragX0 = cx; dragY0 = cy; dragMoved = 0; liveDrag = false;
+            pinOffX = ix - qx; pinOffY = iy - qy;   // 다음 프레임부터 커서는 엄지·검지 가운데를 따라가요
+            pinDelX = cx - ax; pinDelY = cy - ay;   // 잠근 자리에서 이어져요 (끌기 시작이 튀지 않게)
             volMode = false; volEligible = cx >= EDGE_X;   // 오른쪽 끝에서 시작하면 볼륨 존
             filterFor(true);                                // 끄는 동안은 1:1로 즉시 따라와요
             hist.clear(); hist.addLast(new float[]{now, cx, cy});
@@ -1212,7 +1182,7 @@ public class HandSwipe {
     private static float b1(ArrayDeque<float[]> h, int i) { return h.peekLast()[i]; }
 
     private void endDrag(long now, boolean lost) {
-        idxDown = false; dragAxis = 0; dragAng = Float.NaN; dragTurn = 0; minPinchDi = 1f; relFrames = 0;
+        idxDown = false; dragAxis = 0; dragAng = Float.NaN; dragTurn = 0; relFrames = 0; pinDelX = 0; pinDelY = 0;
         filterFor(false);   // 놓은 뒤엔 다시 묵직하게
         long ms = now - dragT0;
         boolean wasLive = liveDrag; liveDrag = false;
@@ -1315,6 +1285,7 @@ public class HandSwipe {
         if (now - lastHand > 350) { // 아주 잠깐 놓친 건 기다려요
             if (idxDown) endDrag(now, true);
             pinchConsumed = false; fx.reset(); fy.reset(); filterFor(false); curHist.clear();
+            pinch.reset(); pinDelX = 0; pinDelY = 0;
             resetHold();
             resetFingers();
             voiceLastAt = 0; offLast = 0; volMode = false; volEligible = false;
@@ -1423,13 +1394,6 @@ public class HandSwipe {
         return (float) (Math.hypot(b[1] - a[1], b[2] - a[2]) / (dt / 1000f));
     }
 
-    /** 필터가 늦게 따라오는 몫을 줄이려고, 빠를 때만 아주 조금 앞을 그려요 (0.02초) */
-    private static float lead(Euro e) {
-        if (Math.abs(e.dx) < 0.12f) return 0;
-        float l = e.dx * 0.02f;
-        return l < -0.02f ? -0.02f : (l > 0.02f ? 0.02f : l);
-    }
-
     /** 뒤 카메라면 좌우를 뒤집고, 뒤집는 동안 잠깐 바뀌는 왼손/오른손 판정은 무시해요 (직전 값을 유지)
      *  v1.0.6: 확신(score)이 낮은 프레임은 '바뀜'으로 세지 않아요 — 손을 뒤집을 때 방향이 통째로 튀지 않게. */
     private boolean stableRight(HandLandmarkerResult r) {
@@ -1486,11 +1450,6 @@ public class HandSwipe {
     /** 확실히 폈나: 배율을 높여 '살짝 펴진'과 '꼿꼿이 편'을 구분해요 (🖕 판정용) */
     private static boolean extBy(NormalizedLandmark tip, NormalizedLandmark pip, NormalizedLandmark wrist, float k) {
         return dist(tip, wrist) > dist(pip, wrist) * k;
-    }
-    /** 엄지-손가락 거리: 2D를 기본으로 하고 3D(z)는 2D의 1.25배까지만 (깊이 노이즈로 핀치가 안 풀리는 일 방지) */
-    private static float pinchDist(NormalizedLandmark a, NormalizedLandmark b, float size) {
-        float d2 = dist(a, b) / size, d3 = dist3(a, b) / size;
-        return d2 * 0.65f + Math.min(d3, d2 * 1.25f) * 0.35f;
     }
     private static float dist3(NormalizedLandmark a, NormalizedLandmark b) { float dx = a.x() - b.x(), dy = a.y() - b.y(), dz = a.z() - b.z(); return (float) Math.sqrt(dx * dx + dy * dy + dz * dz); }
     private static float dist(NormalizedLandmark a, NormalizedLandmark b) { float dx = a.x() - b.x(), dy = a.y() - b.y(); return (float) Math.sqrt(dx * dx + dy * dy); }

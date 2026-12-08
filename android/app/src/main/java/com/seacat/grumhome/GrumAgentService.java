@@ -296,6 +296,9 @@ public class GrumAgentService extends AccessibilityService {
         float px = (nx + predX) * W, py = (ny + predY) * H;   // 0.07초 뒤 예상 위치까지 봐요
         float pad = W * (snapBig ? 0.048f : 0.038f);         // 요소 가장자리 바깥 이만큼까지 붙어요 (v1.0.10: 더 넓게)
         float base = W * (snapBig ? 0.122f : 0.102f);         // 요소가 작아도 이 반경 안이면 끌어와요 (v1.0.10: 자석 강화)
+        // ⬇ v1.0.11: 화면 맨 아래 고정 바(독·하단 탭)는 손이 거칠어도 아이콘에 '딱' 붙게 세로 여유를 1.8배로
+        boolean bottomBand = py > H * 0.86f;
+        float vPad = bottomBand ? pad * 1.8f : pad;
         // 손이 향하는 방향(진행 방향) 단위 벡터: 그쪽에 있는 아이콘·버튼에 먼저 힘을 실어요
         float vx = predX * W, vy = predY * H, vs = (float) Math.hypot(vx, vy);
         float ux = vs > 1e-4f ? vx / vs : 0, uy = vs > 1e-4f ? vy / vs : 0;
@@ -304,7 +307,7 @@ public class GrumAgentService extends AccessibilityService {
         for (int i = 0; i < t.size(); i++) {
             float[] e = t.get(i);
             float dx = Math.abs(px - e[0]), dy = Math.abs(py - e[1]);
-            if (dx > e[2] + pad || dy > e[3] + pad) continue;              // 요소 네모 밖
+            if (dx > e[2] + pad || dy > e[3] + vPad) continue;              // 요소 네모 밖
             float d = (float) Math.hypot(px - e[0], py - e[1]);
             float rad = Math.max(base, Math.min(e[2], e[3]) + pad * 1.6f);
             float score = d / rad;
@@ -337,6 +340,8 @@ public class GrumAgentService extends AccessibilityService {
         if (t == null || t.length < 2 || W <= 0 || H <= 0) return null;
         float px = (nx + predX) * W, py = (ny + predY) * H;
         float rad = W * (snapBig ? 0.080f : 0.066f);     // 아이콘 반경 + 넉넉한 여유 (v1.0.10: 0.048 → 0.066)
+        // v1.0.11: 하단 독(화면 0.86 아래)은 세로 여유를 더 줘서, 손이 조금 위/아래로 벗어나도 아이콘에 붙어요
+        if (py > H * 0.86f) rad *= 1.25f;
         float best = 1e9f; float bx = 0, by = 0;
         for (int i = 0; i + 1 < t.length; i += 2) {
             if (t[i] < 0) continue;
