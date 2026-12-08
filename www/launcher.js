@@ -26,7 +26,7 @@
   try { UP = isNative ? plug('GrumUpdate') : null; } catch (e) { console.error('[구름 홈] GrumUpdate 연결 실패', e); }
 
   /* ── 버전 (설정·업데이트 표시에 써요) ── */
-  const GRUM_VERSION = '1.0.11';
+  const GRUM_VERSION = '1.0.12';
 
   const S = {
     apps: [], byPkg: new Map(), use: {}, pin: [], dockPin: [], q: '', cat: '',
@@ -1548,8 +1548,18 @@
   // 📅 달력은 한 달(7칸 × 6줄)을 그려야 해서 넓게(4칸) 잡아요. 세로는 격자 3줄.
   const WDIM = { month: { w: 4, h: 4 }, weather: { w: 2, h: 1 }, agenda: { w: 2, h: 1 }, memo: { w: 2, h: 2 }, ask: { w: 2, h: 1 } };
   const P = { i: 0, n: 1, track: false };
-  /* 🎞 페이지 판은 transform 만, 그리고 프레임에 한 번만 써요 (끊김 없는 60fps 추종) */
+  /* 🎞 페이지 판은 **transform 하나만**, 그리고 프레임에 한 번만 써요 (끊김 없는 60fps 추종).
+     v1.0.12: 넘김 애니메이션을 이 한 곳(pgSnapTo·pgGlide·flipWrap)에서만 다뤄요 —
+     예약이 겹치거나 transition 이 도중에 끊겨 '튐·잔상·깜빡임'이 생기지 않게 하려고요.
+     · 끌 때: 판이 손가락을 1:1 로 따라와요 (snap 클래스를 빼면 전환이 없어요)
+     · 놓을 때: pgGlide 가 지금 자리에서 목적지까지 묵직하게 감속하며 넘어가요 (거리에 따라 시간이 늘어나요)
+     · 순환 경계(마지막↔처음): flipWrap 이 판을 목적지에 '딱' 놓고 보이던 페이지만 보정값으로 붙잡은 뒤,
+       두 페이지를 같은 방향으로 한 장씩 미끄러뜨려요 → 화면이 튀지 않고 빈칸도 보이지 않아요 */
   let PGDRAW = 0, PGWANT = 0;
+  const PG = { timer: 0, fin: null };
+  // 뒤로 물러난 페이지의 모양 (index.html 의 .page 와 같은 값 · 시험이 견줘요)
+  const depthAt = x => 'translate3d(' + x + '%,0,-56px) scale(.968)';
+
   function pagerApply(v) {
     PGDRAW = 0;
     const pg = $('pager');
@@ -1563,6 +1573,69 @@
     if (PGDRAW) { cancelAnimationFrame(PGDRAW); PGDRAW = 0; }
     PGWANT = v;
     pagerApply(v);
+  }
+  /** 진행 중인 넘김을 지금 끝내요 (transitionend·안전 타이머·개별 transform 을 모두 정리) */
+  function pgFinish() {
+    const fin = PG.fin;
+    PG.fin = null;
+    if (PG.timer) { clearTimeout(PG.timer); PG.timer = 0; }
+    if (fin) { try { fin(); } catch (e) { } }
+  }
+  /** 페이지마다 남은 개별 transform 을 지워요 (다음 넘김에 흔적이 남지 않게).
+      ⚠ 지울 때 .page 의 480ms 전환이 살아 있으면 '지운 자리까지 미끄러지는' 잔상이 생겨요 →
+         전환을 0ms 로 잠깐 잠그고 지운 뒤, 한 번 리플로해 값을 확정하고 다시 풀어요. */
+  function pgOwnersClear() {
+    const pg = $('pager'); if (!pg) return;
+    const kids = pg.children;
+    for (let k = 0; k < kids.length; k++) kids[k].style.transitionDuration = '0ms';
+    for (let k = 0; k < kids.length; k++) kids[k].style.transform = '';
+    void pg.offsetWidth;                 // 지금 이 자리에서 '전환 없이' 확정
+    for (let k = 0; k < kids.length; k++) kids[k].style.transitionDuration = '';
+  }
+  /** transition 없이 이 자리로 (끌기 시작·즉시 이동·되돌리기) */
+  function pgSnapTo(v) {
+    pgFinish();
+    const pg = $('pager'); if (!pg) return;
+    pg.classList.remove('snap');
+    pg.style.transitionDuration = '0ms';
+    pagerNow(v);
+    void pg.offsetWidth;                // 리플로: 다음 전환이 '이 자리'에서 출발해요
+  }
+  /** 한 요소의 transform 전환이 끝나면 fin() — transitionend 가 안 와도 ms+200 뒤 반드시 끝내요 */
+  function pgWatch(el, ms, fin) {
+    let done = false;
+    const end = () => {
+      if (done) return; done = true;
+      if (el) el.removeEventListener('transitionend', onEnd);
+      if (PG.timer) { clearTimeout(PG.timer); PG.timer = 0; }
+      PG.fin = null;
+      if (fin) { try { fin(); } catch (e) { } }
+    };
+    const onEnd = ev => { if ((!el || ev.target === el) && (ev.propertyName === 'transform' || !ev.propertyName)) end(); };
+    if (el) el.addEventListener('transitionend', onEnd);
+    PG.fin = end;
+    PG.timer = setTimeout(end, Math.max(120, Math.round(ms)) + 200);
+    return end;
+  }
+  /** 묵직하게 감속하며 v 로 이동해요 (판 전체를 한 번에) */
+  function pgGlide(v, ms, fin) {
+    pgFinish();
+    const pg = $('pager'); if (!pg) { if (fin) fin(); return; }
+    pg.classList.add('snap');
+    pg.style.transitionDuration = ms + 'ms';
+    pagerNow(v);
+    pgWatch(pg, ms, fin);
+  }
+  /** 지금 페이지에만 .cur (앞으로 나온 페이지) — 나머지는 뒤로 물러나요 */
+  function markCur(i) {
+    const pg = $('pager'); if (!pg) return;
+    const kids = pg.children;
+    for (let k = 0; k < kids.length; k++) kids[k].classList.toggle('cur', k === i);
+  }
+  /** 목적지까지 남은 거리에 맞춰 시간을 정해요 (한 장 = 480ms, 조금만 남았으면 짧게) */
+  function pgMs(from, to) {
+    const frac = Math.min(1.5, Math.abs(to - from) / 100);
+    return Math.round(210 + 270 * frac);
   }
   const DR = { on: false, item: null, from: null, el: null, sx: 0, sy: 0, x: 0, y: 0, moved: 0, t0: 0, hot: null, ghost: null };
   let FD = { entry: null, page: 0 };
@@ -1716,43 +1789,67 @@
     const n = Math.max(1, P.n);
     i = ((Math.round(i) % n) + n) % n;
     const pager = $('pager'); if (!pager) return;
+    const to = -i * 100;
     P.i = i;
     if (i > 0) S.page = i;
     // 태양계로 돌아오면 남아 있던 검색어·분류를 지워요 (궤도가 늘 '내가 고른 9개'로 보이게)
     if (i === 0) clearSearchState();
-    pager.classList.toggle('snap', !instant);
-    pagerNow(-i * 100);
     // 🛝 지금 페이지는 앞으로, 나머지는 살짝 뒤로(원근) — 넘기는 느낌이 부드럽고 고급스러워요
-    const kids = pager.children;
-    for (let k = 0; k < kids.length; k++) kids[k].classList.toggle('cur', k === i);
+    markCur(i);
+    if (instant) { pgOwnersClear(); pgSnapTo(to); }
+    else pgGlide(to, pgMs(PGWANT, to), pgOwnersClear);
     renderDots();
     O.hidden = i !== 0;
     if (!O.hidden) buildOrbit();
     applyHomeStyle();
-    setTimeout(syncSysWidgets, 330);
-    pushHandTargets(200);
+    setTimeout(syncSysWidgets, 360);
+    pushHandTargets(240);
   }
   function flip(dir) {
     const n = Math.max(1, P.n);
     const next = ((P.i + dir) % n + n) % n;
     const wrapped = (P.i === n - 1 && dir > 0) || (P.i === 0 && dir < 0);
-    const pager = $('pager'); if (!pager) return;
+    if (!$('pager')) return;
     if (!wrapped) { setPage(next); return; }
-    // 끝에서 넘기면 반대편에서 이어져 들어와요 (한 바퀴 도는 느낌)
-    O.hidden = next !== 0;
+    flipWrap(next, dir);
+  }
+
+  /* 🌀 순환 경계(마지막 페이지 → 태양계, 태양계 → 마지막 페이지) 넘김.
+     판을 선형으로만 밀면 '끝 너머 빈칸'이 보이거나, 반대편으로 순간이동(Teleport)해 튀어 보여요.
+     그래서 ① 판을 목적지 자리로 '딱' 옮기고 ② 보이던 페이지는 보정값으로 제자리에 붙잡아 **화면을 그대로** 둔 뒤
+     ③ 보이던 페이지(밖으로)와 들어올 페이지(제자리로)를 같은 방향·같은 시간으로 미끄러뜨려요.
+     판(transform)은 건드리지 않으니 transition 이 서로 부딪히지 않고, 끝나면 개별 transform 을 지워요. */
+  function flipWrap(next, dir) {
+    const pager = $('pager'); if (!pager) return;
+    pgFinish();
+    const i = P.i;
+    const D = -next * 100;
+    const V = PGWANT;                    // 지금 판이 놓인 자리 (끌던 자리 그대로)
+    const sign = dir > 0 ? -1 : 1;       // 다음 장이면 왼쪽으로, 이전 장이면 오른쪽으로 흐르고
+    const ownS = V - D;                  // 보이던 페이지를 지금 자리에 붙잡는 보정값
+    const src = pager.children[i], dst = pager.children[next];
+    // ① 판을 목적지로 옮기고 ② 보던 페이지를 보정값으로 붙잡아요 (전환 없이, 한 프레임에)
+    pager.classList.remove('snap');
+    pager.style.transitionDuration = '0ms';
+    pagerNow(D);
+    if (src) { src.style.transitionDuration = '0ms'; src.style.transform = 'translate3d(' + ownS + '%,0,0)'; }
+    if (dst) { dst.style.transitionDuration = '0ms'; dst.style.transform = depthAt(-sign * 100); }
+    void pager.offsetWidth;              // 리플로: 아래 전환이 이 자리에서 출발해요
+    // ③ 같은 방향·같은 거리(한 장)만큼 미끄러져요
+    P.i = next; if (next > 0) S.page = next;
+    markCur(next);
+    const ms = 470;
     pager.classList.add('snap');
-    pagerNow(-(P.i + dir) * 100);
-    setTimeout(() => {
-      pager.classList.remove('snap');
-      pagerNow(-next * 100);
-      P.i = next;
-      if (next > 0) S.page = next;
-      const kids = pager.children;
-      for (let k = 0; k < kids.length; k++) kids[k].classList.toggle('cur', k === next);
-      renderDots();
-      if (next === 0) buildOrbit();
-      applyHomeStyle();
-    }, 320);
+    pager.style.transitionDuration = ms + 'ms';
+    if (dst) { dst.style.transitionDuration = ms + 'ms'; dst.style.transform = 'translate3d(0,0,0)'; }
+    if (src) { src.style.transitionDuration = ms + 'ms'; src.style.transform = depthAt(ownS + sign * 100); }
+    pgWatch(dst || pager, ms, pgOwnersClear);
+    renderDots();
+    O.hidden = next !== 0;
+    if (!O.hidden) buildOrbit();
+    applyHomeStyle();
+    setTimeout(syncSysWidgets, ms + 20);
+    pushHandTargets(ms + 40);
   }
 
   function pageGrid(p) { return document.querySelector('.gridpage[data-page="' + p + '"] .pgrid'); }
@@ -2656,10 +2753,7 @@
     gestGen++;                       // 지금까지 들어오던 손 이벤트는 모두 낡은 것으로 봐요
     P.track = false;
     P.trackAt = 0;
-    try {
-      const pager = $('pager');
-      if (pager) { pager.classList.add('snap'); pagerNow(-P.i * 100); }
-    } catch (e) { }
+    try { pgSnapTo(-P.i * 100); } catch (e) { }   // 전환 없이 곧바로 제자리 (잔상·튐 없이)
     try { if (DRW.peeking) { DRW.peeking = false; drwClose(); } } catch (e) { }
     if (DR.on) { DR.on = false; stopDragListeners(); }
     try { O.drag = false; O.holdRot = false; O.moved = 0; } catch (e) { }
@@ -2681,7 +2775,8 @@
     window.addEventListener('blur', resetGestures);
     window.addEventListener('pagehide', resetGestures);
     document.addEventListener('visibilitychange', () => resetGestures());
-    window.addEventListener('pointercancel', resetGestures, true);
+    // 끌고 있는 중(페이지 넘김)에는 전역 청소가 판을 제자리로 튕기지 않게 해요 — bindPager 가 마무리해요
+    window.addEventListener('pointercancel', () => { if (!P.track) resetGestures(); }, true);
   }
   /* 서랍 격자: 손가락으로 직접 굴려요 (브라우저 스크롤이 끌기를 가로채지 않게) */
   function bindDrawerScroll() {
@@ -2707,16 +2802,17 @@
      ⚠ 놀이(원 그리기·운석 잡기) 중에는 페이지가 넘어가면 안 돼요:
        · 원 후보가 '원'으로 잡히는 순간(또는 운석을 잡는 순간) 스와이프를 잠가요 (그리고 손을 떼도 안 넘어가요)
        · 보통 스와이프도 가로로 88px 넘게 곧게 그었을 때만 넘어가요 (수직·곡선이 많으면 제자리) */
-  const FLIP_PX = 88;                     // 페이지가 넘어가는 최소 가로 이동(화면 너비의 20%와 함께 봐요)
-  const FLIP_RATIO = 0.20;                // 화면 너비의 20%만 끌어도 다음 장으로 (손으로 잡고 끄는 감각)
-  const FLIP_STRAIGHT = 0.75;             // |dy| 가 |dx| 의 이 비율을 넘으면 '세로'로 봐요 (비스듬한 손도 넘어가게 넉넉히)
+  const FLIP_PX = 74;                     // 페이지가 넘어가는 최소 가로 이동(화면 너비의 비율과 함께 봐요)
+  const FLIP_RATIO = 0.17;                // 화면 너비의 17%만 끌어도 다음 장으로 (손으로 잡고 끄는 감각 · 책장 넘기듯)
+  const FLIP_DRAG = 0.34;                 // 한 장의 34% 넘게 끌어 두었으면 놓는 순간 그쪽 장으로 (튕김 없이도)
+  const FLIP_STRAIGHT = 0.80;             // |dy| 가 |dx| 의 이 비율을 넘으면 '세로'로 봐요 (비스듬한 손도 넘어가게 넉넉히)
   function swing() {                      // 지금 화면에서 놀이(원·운석) 중인가
     try {
       if (PHY.grab) return 2;                                  // 운석을 손에 쥐었어요
       const R = PHY.ring;
-      // 반지름이 말이 되고(ok) 실제로 30도 넘게 돌았을 때만 '원'이에요
-      // (곱게 그은 직선도 최소자승 원에서는 반바퀴(π)로 계산되어 acc 만 보면 늘 걸려요)
-      if (R && R.pts && R.pts.length > 5 && R.ok && Math.abs(R.acc || 0) > 0.52) return 1;
+      // 반지름이 말이 되고(ok) **시작점으로 돌아온 닫힌 원**이며 30도 넘게 돌았을 때만 '원'이에요
+      // (곱게 그은 직선도 최소자승 원에서는 반바퀴(π)로 계산되어 acc 만 보면 늘 걸렸어요 — v1.0.12 에서 closed 추가)
+      if (R && R.pts && R.pts.length > 5 && R.ok && R.closed && Math.abs(R.acc || 0) > 0.52) return 1;
     } catch (e) { }
     return 0;
   }
@@ -2725,7 +2821,8 @@
     let st = null, axis = '', base = 0, lastX = 0, vx = 0, lastT = 0, played = 0, lastY = 0, vy = 0, vyT = 0;
     // 손 시뮬레이션(주입된 끌기)은 손끝이 비스듬히 흔들려도 넘어가야 해요: 화면 너비의 20% 또는 88px
     const flipPx = () => Math.max(FLIP_PX, Math.round((stage.clientWidth || window.innerWidth || 412) * FLIP_RATIO));
-    const rest = () => { try { pagerNow(-P.i * 100); } catch (e) { } };
+    // 놀이·잠금으로 넘김을 포기할 때: 전환 없이 곧바로 제자리 (남은 전환과 부딪히지 않게)
+    const rest = () => { try { pgSnapTo(-P.i * 100); } catch (e) { } };
     stage.addEventListener('pointerdown', e => {
       if (DR.on) return;
       if (e.target.closest('input, textarea')) return;
@@ -2733,6 +2830,7 @@
       axis = ''; vx = 0; lastX = e.clientX; lastT = Date.now();
       lastY = e.clientY; vy = 0; vyT = Date.now();
       played = (e.target.closest('#orbit') && O.drag) ? 2 : 0;   // 궤도를 직접 돌리는 중이면 넘기지 않아요
+      st.dx = 0;
     }, true);
     window.addEventListener('pointermove', e => {
       if (!st || DR.on) return;
@@ -2740,18 +2838,20 @@
       const dx = e.clientX - st.x, dy = e.clientY - st.y;
       const sw = swing();
       if (sw) played = Math.max(played, sw);
+      st.dx = dx; st.dy = dy;
       if (!axis) {
-        if (Math.hypot(dx, dy) < 10) return;
+        if (Math.hypot(dx, dy) < 8) return;
         if (played) { axis = 'lock'; rest(); return; }
         // 비스듬히 시작해도 가로가 조금이라도 더 길면 페이지 끌기로 봐요 (손으로 끄는 감각)
-        axis = Math.abs(dx) >= Math.abs(dy) * 1.05 ? 'x' : 'y';
-        if (axis === 'x') { P.track = true; P.trackAt = Date.now(); base = -P.i * 100; $('pager').classList.remove('snap'); }
+        //   손 시뮬레이션은 손끝이 위아래로 흔들리며 시작해요: 0.85배까지는 가로로 봐요
+        axis = Math.abs(dx) >= Math.abs(dy) * 0.85 ? 'x' : 'y';
+        if (axis === 'x') { P.track = true; P.trackAt = Date.now(); base = -P.i * 100; pgFinish(); $('pager').classList.remove('snap'); }
       }
       if (axis === 'y') {
         // 처음엔 세로처럼 보였어도 가로로 충분히(14% 이상) 끌었으면 페이지 넘기기로 바꿔요
-        if (Math.abs(dx) > Math.max(20, stage.clientWidth * 0.14) && Math.abs(dx) > Math.abs(dy)) {
+        if (Math.abs(dx) > Math.max(18, stage.clientWidth * 0.11) && Math.abs(dx) > Math.abs(dy)) {
           axis = 'x'; P.track = true; P.trackAt = Date.now(); base = -P.i * 100;
-          $('pager').classList.remove('snap'); lastX = e.clientX; lastT = performance.now();
+          pgFinish(); $('pager').classList.remove('snap'); lastX = e.clientX; lastT = performance.now();
           if (DRW.peeking) { DRW.peeking = false; drwClose(); }   // 올라오던 서랍은 다시 내려 둬요
         } else {
           // ⬆️ 위로 밀면 서랍이 손가락을 묵직하게 따라 올라와요 (프레임에 한 번만 써서 끊김 없이)
@@ -2775,17 +2875,22 @@
       vx = (e.clientX - lastX) / Math.max(1, now - lastT);
       lastX = e.clientX; lastT = now;
       let pct = dx / Math.max(1, stage.clientWidth) * 100;
-      if ((P.i === 0 && dx > 0) || (P.i === P.n - 1 && dx < 0)) pct *= 0.35;
+      // 순환 경계에서는 '판 끝 너머'가 비어 보이지 않게 고무줄처럼 조금만 따라와요 (놓으면 flipWrap 이 이어받아요)
+      if ((P.i === 0 && dx > 0) || (P.i === P.n - 1 && dx < 0)) pct *= 0.40;
       const lo = -(P.n - 1) * 100 - 18, hi = 18;
       const v = Math.max(lo, Math.min(hi, base + pct));
       pagerTarget(v);
     }, { passive: true });
-    window.addEventListener('pointerup', e => {
-      if (!st) return;
-      if (st.gen !== gestGen) { st = null; return; }   // 초기화된 뒤 도착한 낡은 손은 무시
-      const dx = e.clientX - st.x, dy = e.clientY - st.y, dt = Date.now() - st.t;
+    /* 손을 뗐을 때(또는 시스템이 포인터를 가져갔을 때) 한 곳에서 마무리해요.
+       · 끌어 둔 거리(한 장의 34%)나 '끌어 둔 자리'(17%)로 넘길지 정하고, 아니면 제자리로 감속해요
+       · 넘김은 flip → setPage/flipWrap 이 맡아 **transition 하나만** 이어서 끝내요 (중간에 끼어들지 않아요)
+       · pointercancel 로 끝나도 끌던 방향 그대로 마무리해서 손 시뮬레이션 끌기가 끊기지 않아요 */
+    const endPan = (cx, cy, dt, cancelled) => {
+      const dx = cx - st.x, dy = cy - st.y;
       const wasX = axis === 'x';
       const didPlay = played > 0;
+      const w = Math.max(1, stage.clientWidth || window.innerWidth || 412);
+      const frac = dx / w;
       st = null; P.track = false;
       // 올라오던 서랍: 충분히 올라왔거나 위로 튕겼으면 열고, 아니면 제자리로 내려요
       if (DRW.peeking) {
@@ -2797,19 +2902,34 @@
         return;
       }
       const far = Math.abs(dx) >= flipPx();
-      const fast = Math.abs(vx) > 0.62 && (performance.now() - lastT) < 140;   // 마지막 손길이 살아 있을 때만
+      const fast = Math.abs(vx) > 0.55 && (performance.now() - lastT) < 160;   // 마지막 손길이 살아 있을 때만
+      const dragged = Math.abs(frac) >= FLIP_DRAG;                            // 한 장의 34% 넘게 끌어 뒀어요
       const sideways = Math.abs(dx) > Math.abs(dy) * FLIP_STRAIGHT;
+      const dir = dx < 0 ? 1 : -1;
       if (wasX) {
-        if (!didPlay && (far || (fast && Math.abs(dx) > 34)) && sideways) flip(dx < 0 ? 1 : -1);
-        else setPage(P.i);
+        if (!didPlay && ((far || dragged || (fast && Math.abs(dx) > 28)) && sideways) || (cancelled && Math.abs(frac) > 0.12)) {
+          flip(dir); return;
+        }
+        setPage(P.i);
         return;
       }
       // 세로로 시작했어도 가로로 충분히 끌었으면 넘겨요 (손 시뮬레이션 끌기)
-      if (!didPlay && far && Math.abs(dx) > Math.abs(dy)) { flip(dx < 0 ? 1 : -1); return; }
+      if (!didPlay && (far || dragged) && Math.abs(dx) > Math.abs(dy)) { flip(dir); return; }
       if (axis === 'lock' || axis === '') return;
       if (dy < -70 && Math.abs(dy) > Math.abs(dx) * 1.1 && dt < 1500) { showView('drawer'); return; }   // 서랍은 목록만 (검색은 칸을 눌렀을 때만)
       // 🛡 v1.0.10: 아래로 쓸어내려도 알림창을 더 이상 열지 않아요 — 원 그리기·끌기가 알림창을 내리는 일이 없게.
       //    알림창은 폰 화면 맨 위에서 직접 내리거나 설정의 「알림」에서 여세요.
+    };
+    window.addEventListener('pointerup', e => {
+      if (!st) return;
+      if (st.gen !== gestGen) { st = null; return; }   // 초기화된 뒤 도착한 낡은 손은 무시
+      endPan(e.clientX, e.clientY, Date.now() - st.t, false);
+    }, { passive: true });
+    // 시스템이 포인터를 가져가도(손 시뮬레이션 끌기 조각이 끊길 때) 끌던 방향으로 마무리해요
+    window.addEventListener('pointercancel', e => {
+      if (!st) return;
+      if (st.gen !== gestGen) { st = null; return; }
+      endPan(st.x + (st.dx || 0), st.y + (st.dy || 0), Date.now() - st.t, true);
     }, { passive: true });
   }
 
@@ -5169,12 +5289,20 @@
       // 원의 중심·반지름: 점들에 가장 잘 맞는 원(최소자승) — 손으로 대충 그려도 중심이 잡혀요
       const c = fitCircle(P) || (R.c || { x, y });
       R.c = c;
-      let rmin = 1e9, rmax = 0, sum = 0;
-      for (const p of P) { const d = Math.hypot(p.x - c.x, p.y - c.y); sum += d; if (d < rmin) rmin = d; if (d > rmax) rmax = d; }
+      let rmin = 1e9, rmax = 0, sum = 0, len = 0;
+      for (let i = 0; i < P.length; i++) {
+        const p = P[i];
+        const d = Math.hypot(p.x - c.x, p.y - c.y);
+        sum += d; if (d < rmin) rmin = d; if (d > rmax) rmax = d;
+        if (i > 0) len += Math.hypot(p.x - P[i - 1].x, p.y - P[i - 1].y);
+      }
       const rmean = sum / P.length;
       const lim = Math.min(FX.w, FX.h) * 0.50;
       // v1.0.10: 손으로 그린 원은 찌그러지고 반경이 흔들려요 → 작은 원(12px~)도, 꾀 찌그러진 원도 받아요
-      R.ok = rmean > 12 && rmean < lim && (rmax - rmin) < Math.max(46, rmean * 1.05);
+      // v1.0.12: 곧게 그은 끌기는 최소자승 원에서 '반지름이 아주 큰 원'으로 맞아떨어져요.
+      //   진짜 원은 지나간 길이(L)가 반지름의 3배 이상이에요(반바퀴 3.1 · 한바퀴 6.3) — 직선은 2배를 못 넘어요.
+      R.len = len;
+      R.ok = rmean > 12 && rmean < lim && (rmax - rmin) < Math.max(46, rmean * 1.05) && len >= rmean * 2.6;
       if (R.ok) R.okAt = now;                 // 방금 원 모양이었나 (한두 프레임 흔들려도 이어서 세요)
       // 누적 각도
       let acc = 0;
@@ -5187,10 +5315,14 @@
         //    진짜 원은 30fps 로 빨라도 한 걸음 20° 안쪽이라, 이 문턱을 넘는 조각은 세지 않아요.
         if (Math.abs(d) < 1.05) acc += d;
       }
+      // 🛡 (v1.0.12) '곧게 그은 끌기'를 원으로 오인하던 문제: 점들이 한 줄로 늘어서도 최소자승 원은
+      //   반지름 20~70px 로 잘 맞고 각도만 180° 넘게 쌓여요. 그래서 **끝점이 시작점 근처로 돌아온 '닫힌 원'만**
+      //   원으로 인정해요. 이게 없으면 페이지를 옆으로 끌 때마다 '원 그리기'로 잠겨 페이지가 안 넘어갔어요.
+      R.closed = P.length >= 8 && Math.hypot(P[0].x - sm.x, P[0].y - sm.y) <= Math.max(26, rmean * 1.25);
       R.acc = acc; R.r = rmean; R.cx = c.x; R.cy = c.y;
-      R.armed = R.ok && Math.abs(acc) > 1.6;
+      R.armed = R.ok && R.closed && Math.abs(acc) > 1.6;
       // 한두 프레임 원 판정이 흔들려도(손 떨림) 방금까지 원이었으면 계속 세요 (okAt 기억 0.45초)
-      const ringOk = R.ok || (R.okAt && now - R.okAt < 450);
+      const ringOk = (R.ok || (R.okAt && now - R.okAt < 450)) && R.closed;
       if (ringOk && Math.abs(acc) >= this.TURN && now - this.cool > 900) {
         R.fired = true;
         const rr = Math.max(30, Math.min(74, rmean * 0.5));

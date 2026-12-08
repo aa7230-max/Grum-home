@@ -11,6 +11,7 @@ import java.util.Random;
  * ② 손이 카메라 세로 55~60%만 내려가도 화면 맨 아래(독, 0.96) 도달
  * ③ 손 크기·기울기·잡음이 달라도 엄지-검지 접촉/해제 히스테리시스가 정확
  * ④ 접촉 순간 커서가 '오므리기 직전' 자리에 잠겨 클릭이 빗나가지 않음
+ * ⑤ (v1.0.12) 가로(X)도 양옆 끝까지 닿음 · 엄지+중지 = 오른쪽 클릭 · 잠긴 자리가 '평균'에 안착
  *
  * 실행: javac -d /tmp/hf $(소스 3개) test/java/HandFeelTest.java && java -cp /tmp/hf com.seacat.grumhome.HandFeelTest
  */
@@ -26,6 +27,9 @@ public final class HandFeelTest {
         pinchTiltAndScale();
         pinchNoise();
         freeze();
+        reachX();
+        midTouch();
+        anchorSettle();
         System.out.print(log);
         if (fails > 0) {
             System.out.println("❌ 실패 " + fails + "건");
@@ -363,5 +367,106 @@ public final class HandFeelTest {
     private static float dist(float[][] p, int i, int j) {
         float dx = p[i][0] - p[j][0], dy = p[i][1] - p[j][1], dz = p[i][2] - p[j][2];
         return (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    // ───────── ⑤ (v1.0.12) 가로 매핑: 양옆 끝까지 여유롭게 ─────────
+    private static void reachX() {
+        float l = HandMap.x(0.22f, 1f, 1.03f, false);
+        float r = HandMap.x(0.78f, 1f, 1.03f, false);
+        ok("카메라 x 0.22 → 화면 0.00 (왼쪽 끝)", l <= 0.02f, String.format(Locale.ROOT, "x=%.3f", l));
+        ok("카메라 x 0.78 → 화면 1.00 (오른쪽 끝)", r >= 0.98f, String.format(Locale.ROOT, "x=%.3f", r));
+        // 예전(v1.0.11) 직선 16% 여백보다 **더 바깥**까지 간다는 것을 같은 자리에서 견줘요
+        float old30 = (0.5f + (0.30f - 0.5f) * 1.03f - HandMap.PAD_X_OLD) / (1f - 2f * HandMap.PAD_X_OLD);
+        float new30 = HandMap.x(0.30f, 1f, 1.03f, false);
+        ok("같은 손 위치(0.30)에서 예전보다 바깥 (왼쪽 아이콘 줄)", new30 < old30 - 0.03f,
+           String.format(Locale.ROOT, "예전 %.3f → 지금 %.3f", old30, new30));
+        float a = HandMap.x(0.35f, 1f, 1.03f, false), b = HandMap.x(0.65f, 1f, 1.03f, false);
+        ok("카메라 0.35~0.65만 움직여도 화면 3/4를 덮어요", a <= 0.25f && b >= 0.75f,
+           String.format(Locale.ROOT, "0.35→%.2f, 0.65→%.2f", a, b));
+        float e = HandMap.x(0.25f, 1f, 1.03f, false);
+        ok("카메라 0.25 → 화면 0.06 이하 (맨 왼쪽 아이콘 줄)", e <= 0.06f, String.format(Locale.ROOT, "x=%.3f", e));
+        ok("가운데는 그대로 (0.50 → 0.50)", Math.abs(HandMap.x(0.50f, 1f, 1.03f, false) - 0.5f) < 0.02f, "");
+        // 단조 증가 + 구간 사이가 튀지 않는지 (최대 기울기 2.6배)
+        boolean mono = true;
+        float prev = -1, maxSlope = 0;
+        for (int i = 0; i <= 1000; i++) {
+            float o = HandMap.x(i / 1000f);
+            if (o < prev - 1e-6f) mono = false;
+            if (i > 0) maxSlope = Math.max(maxSlope, Math.abs(o - prev) * 1000f);
+            prev = o;
+        }
+        ok("가로 매핑이 단조 증가(오른쪽으로 가면 오른쪽)", mono, "");
+        ok("가로 매핑이 튀지 않음 (최대 기울기 2.6배 이하)", maxSlope <= 2.6f,
+           String.format(Locale.ROOT, "최대 %.2f배", maxSlope));
+        ok("화면 밖으로 넘치지 않음 (0.05 → 0.00 · 0.95 → 1.00)",
+           HandMap.x(0.05f) <= 0f + 1e-4f && HandMap.x(0.95f) >= 1f - 1e-4f, "");
+        // 느린 속도에서도 양 끝 쪽까지 (독 도달과 같은 규칙: 속도는 매핑 전에)
+        float sl = HandMap.x(0.80f, 0.7f, 1.03f, false);
+        ok("속도 0.7배에서도 카메라 0.80이면 화면 0.85 이상", sl >= 0.85f, String.format(Locale.ROOT, "x=%.3f", sl));
+        // 좌우 반전도 그대로
+        ok("좌우 반전이 정확히 거울", Math.abs(HandMap.x(0.30f, 1f, 1.03f, true) - (1f - new30)) < 1e-4f, "");
+    }
+
+    // ───────── ⑤ (v1.0.12) 엄지+중지 = 오른쪽 클릭 (검지 클릭과 분리) ─────────
+    private static void midTouch() {
+        Random rnd = new Random(5);
+        float[] p = hand(0.30f, 0f, 1f, 0f, rnd);
+        float palm = 0.62f * PinchGate.dist3(p, 0, 9) + 0.38f * PinchGate.dist3(p, 5, 17);
+        PinchGate g = PinchGate.rightClick();
+        long t = 0;
+        boolean on = false;
+        for (int i = 0; i < 3; i++) { setGap(p, 4, 12, 0.12f * palm); on = g.update(p, t += 33); }
+        ok("엄지+중지 0.12 → 두 프레임 안에 오른쪽 클릭 접촉", on, String.format(Locale.ROOT, "d=%.2f", g.dist()));
+        // 살짝 벌려도(문턱 사이) 유지 — 히스테리시스
+        setGap(p, 4, 12, 0.30f * palm);
+        on = g.update(p, t += 33);
+        ok("손끝이 조금 떨려도(0.30) 접촉이 유지됨", on, String.format(Locale.ROOT, "d=%.2f", g.dist()));
+        setGap(p, 4, 12, 0.42f * palm);
+        for (int i = 0; i < 3; i++) on = g.update(p, t += 33);   // 두 프레임 확인 뒤 떨어져요
+        ok("확실히 벌리면(0.42) 접촉이 풀림", !on, String.format(Locale.ROOT, "d=%.2f", g.dist()));
+        // 검지 클릭 문턱(0.25) 근처에서는 오른쪽 클릭이 나가지 않아요 (단단한 문턱 0.21)
+        PinchGate g2 = PinchGate.rightClick();
+        float[] q = hand(0.30f, 0f, 1f, 0f, rnd);
+        float palm2 = 0.62f * PinchGate.dist3(q, 0, 9) + 0.38f * PinchGate.dist3(q, 5, 17);
+        boolean any = false;
+        for (int i = 0; i < 6; i++) { setGap(q, 4, 12, 0.27f * palm2); if (g2.update(q, t += 33)) any = true; }
+        ok("0.27(검지 클릭 문턱 근처)로는 오른쪽 클릭이 안 나감", !any, "");
+        // 검지가 엄지에 붙은 채(0.10) 중지만 0.12로 붙은 경우: 검지 클릭(왼쪽)이 우선이에요
+        PinchGate gi = new PinchGate();
+        float[] r2 = hand(0.10f, 0f, 1f, 0f, rnd);
+        float palm3 = 0.62f * PinchGate.dist3(r2, 0, 9) + 0.38f * PinchGate.dist3(r2, 5, 17);
+        setGap(r2, 4, 12, 0.12f * palm3);
+        boolean idx = false;
+        for (int i = 0; i < 3; i++) idx = gi.update(r2, t += 33);
+        float di = PinchGate.pair(r2, 4, 8, palm3);
+        ok("엄지-검지가 0.42 안이면 '검지 클릭'이 우선(오른쪽 클릭 아님)", idx && di <= PinchGate.INDEX_SEP,
+           String.format(Locale.ROOT, "di=%.2f ≤ %.2f", di, PinchGate.INDEX_SEP));
+    }
+
+    // ───────── ⑤ (v1.0.12) 정지 잠금은 '어느 한 프레임'이 아니라 '손이 있는 자리'에 ─────────
+    private static void anchorSettle() {
+        Random rnd = new Random(21);
+        CursorFilter f = new CursorFilter(0.62f, 5.6f);
+        long t = 0;
+        // 첫 몇 프레임에 1.2% 튄 값이 들어와도 그 자리에 눌러앉지 않아요 (나중에 한꺼번에 밀려나지 않게)
+        for (int i = 0; i < 3; i++) f.f(0.5f + 0.012f, t += 33);
+        float maxStep = 0, prev = f.f(0.5f, t += 33);
+        for (int i = 0; i < 120; i++) {
+            float y = 0.5f + (float) (rnd.nextGaussian() * 0.0025);
+            float o = f.f(y, t += 33);
+            if (i > 20) maxStep = Math.max(maxStep, Math.abs(o - prev));
+            prev = o;
+        }
+        ok("튄 첫 값에 눌러앉지 않음 (한 프레임 이동 0.15% 이하)", maxStep <= 0.0015f,
+           String.format(Locale.ROOT, "최대 %.3f%%", maxStep * 100));
+        ok("4초 뒤 커서가 손 자리(0.50)에 안착", Math.abs(prev - 0.5f) <= 0.01f,
+           String.format(Locale.ROOT, "커서 %.4f", prev));
+    }
+
+    /** 두 랜드마크(21점 평탄 배열)를 정확히 d 만큼 떼어 놓아요 (x축 방향) */
+    private static void setGap(float[] p, int a, int b, float d) {
+        p[b * 3] = p[a * 3] + d;
+        p[b * 3 + 1] = p[a * 3 + 1];
+        p[b * 3 + 2] = p[a * 3 + 2];
     }
 }

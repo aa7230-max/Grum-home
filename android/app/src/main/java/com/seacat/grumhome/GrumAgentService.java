@@ -704,6 +704,46 @@ public class GrumAgentService extends AccessibilityService {
             return "drag".equals(kind) ? "" : "long".equals(kind) ? "길게 눌렀어" : "";
         } catch (Exception e) { return "못 눌렀어: " + e.getMessage(); }
     }
+    /**
+     * 🖱 오른쪽 클릭 (v1.0.12): 손으로 '엄지+중지'를 붙이면 그 자리에서 길게 누르기 메뉴를 열어요.
+     * 1) 그 자리의 노드에서 길게 누르기를 받는(clickable) 단추를 찾아 ACTION_LONG_CLICK 으로 바로 열어요
+     *    — 손가락으로 0.65초 누르는 것보다 빠르고, 홈(앱·위젯 메뉴)과 다른 앱 모두 같은 방식이에요.
+     * 2) 그런 단추가 없으면(웹 화면·그림 등) 0.65초 길게 누르기를 손가락으로 대신해요.
+     * 결제·비밀번호 화면에서는 하지 않아요.
+     */
+    static String handRightClick(float x0, float y0) {
+        GrumAgentService s = live;
+        if (s == null) return "접근성에서 '구름이 대신 눌러 주기'를 켜 줘";
+        if (Build.VERSION.SDK_INT < 24) return "이 폰에서는 오른쪽 클릭이 안 돼요";
+        try {
+            AccessibilityNodeInfo root = s.getRootInActiveWindow();
+            if (root != null && s.looksSensitive(root)) return "이 화면(결제·비밀번호)은 손으로 누르지 않을게";
+            android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+            ((android.view.WindowManager) s.getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dm);
+            float W = dm.widthPixels, H = dm.heightPixels;
+            // 🧲 자석에 붙은 자리면 단추 가운데를 정확히 눌러요
+            float[] sn = handSnap(x0, y0, 0f, 0f);
+            if (sn != null && sn[2] >= 0.5f) { x0 = sn[0]; y0 = sn[1]; }
+            float ax = clamp01(x0) * (W - 1), ay = clamp01(y0) * (H - 1);
+            boolean ours = root != null && root.getPackageName() != null
+                    && root.getPackageName().toString().equals(s.getPackageName());
+            if (!ours && ay < statusBarPx(s)) return "";   // 다른 앱의 상태바는 누르지 않아요
+            // 1) 길게 누르기를 받는 단추를 접근성으로 직접 열어요
+            AccessibilityNodeInfo n = root == null ? null : s.findNodeAt(root, ax, ay, 0);
+            for (int i = 0; n != null && i < 8; i++) {
+                if (n.isVisibleToUser() && n.isLongClickable()) {
+                    markInjected(60);
+                    if (n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_LONG_CLICK.getId()))
+                        return "오른쪽 클릭";
+                }
+                n = n.getParent();
+            }
+            // 2) 단추가 없으면 길게 누르기를 손가락으로 대신해요 (웹 화면·그림)
+            String r = handTouch("long", x0, y0, x0, y0, 0);
+            return (r == null || r.isEmpty()) ? "오른쪽 클릭" : r;
+        } catch (Exception e) { return "오른쪽 클릭을 못 했어: " + e.getMessage(); }
+    }
+
     // ✋ 실시간 끌기: 손가락을 대고(0) → 손 따라 옮기고(1) → 떼기(2). 앞 조각이 끝나야 다음 조각을 이어 붙여요(안드로이드 규칙)
     private android.accessibilityservice.GestureDescription.StrokeDescription dragStroke;
     private float dragLX, dragLY, dragPX = Float.NaN, dragPY; private boolean dragBusy = false, dragEndWanted = false;

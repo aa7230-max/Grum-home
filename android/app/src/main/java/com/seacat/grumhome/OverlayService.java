@@ -213,9 +213,15 @@ public class OverlayService extends Service {
                 });
             }
             @Override public void onHandOff() {
-                h.post(() -> { handBadge("🤟 손 끄기"); handSet(false); });
+                // 🤟(또는 👎 엄지 아래) = 손으로 조작 끄기.
+                //   v1.0.12: 커서·미니맵·배지·게이지를 **즉시** 지우고(잔상 0) 알림만 한 줄 띄워요.
+                h.post(() -> {
+                    handSet(false);
+                    toast("✋ 손으로 조작을 껐어요");
+                });
             }
             @Override public void onThumbDown() { h.post(OverlayService.this::handRecents); }
+            @Override public void onRightClick(float x, float y) { h.post(() -> handRightClick(x, y)); }
         };
     }
 
@@ -226,6 +232,17 @@ public class OverlayService extends Service {
     private int dp(float v) { return Math.round(v * density); }
 
     /* ───────── 👍 최근 앱 · 🔊 볼륨 ───────── */
+    /** 🖱 엄지+중지 = 오른쪽 클릭: 그 자리에 길게 누르기 메뉴를 열고, 커서에 클릭 리플을 보여 줘요 */
+    private void handRightClick(float x, float y) {
+        try {
+            handClickFx();
+            String r = GrumAgentService.handRightClick(x, y);
+            handBadge("🖱 오른쪽 클릭");
+            h.removeCallbacks(badgeClear); h.postDelayed(badgeClear, 900);
+            if (r != null && !r.isEmpty() && !"오른쪽 클릭".equals(r)) toast(r);
+        } catch (Exception ignored) { }
+    }
+
     private void handRecents() {
         try {
             String r = GrumAgentService.performGlobalRecents();
@@ -503,9 +520,19 @@ public class OverlayService extends Service {
         } catch (Exception ignored) { } finally { curAttached = false; curState = 0; }
         try { if (mapView != null && mapAttached) wm.removeViewImmediate(mapView); } catch (Exception ignored) { } finally { mapAttached = false; }
         h.removeCallbacks(badgeClear);
-        handBadge("");
+        handBadgeClearNow();      // 안내 문구도 깜빡임 없이 그 자리에서 바로 떼어내요 (잔상 0)
         handFistProgress(0);
         stopDictate();
+    }
+
+    /** 🏷 배지 뷰를 애니메이션 없이 바로 떼어내요 (손 조작을 끌 때 잔상이 남지 않게) */
+    private void handBadgeClearNow() {
+        final TextView v = handBadgeView;
+        handBadgeView = null;
+        try {
+            if (v != null) { v.animate().cancel(); v.setAlpha(1f); }
+            if (v != null && v.getParent() != null) wm.removeViewImmediate(v);
+        } catch (Exception ignored) { }
     }
 
     /* ───────── ✌️ 받아쓰기 ───────── */
