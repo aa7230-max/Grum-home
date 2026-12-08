@@ -75,6 +75,48 @@ PAGE_PROBE = """() => {
 }"""
 
 
+
+def magnet_numbers(gas, notes, fails):
+    """🧲 자석·히트 여유의 '실제 픽셀' 검증 — 폰 화면폭 412px 기준(아이콘 반지름 ≈ 28px).
+    v1.0.13 은 웹 반경 0.066(=27px)이라 아이콘 가장자리에 겨우 닿았고, 여유(가장자리 밖)가 없었어요."""
+    import re
+    def grab(pat, default=None):
+        m = re.search(pat, gas)
+        return float(m.group(1)) if m else default
+    def grab2(pat, default=None):
+        m = re.search(pat, gas)
+        return float(m.group(1)) if m else default
+    web_new = grab2(r"snapBig \? [0-9.]+f : ([0-9.]+)f\)\s*;\s*// 아이콘 반경")
+    node_new = grab2(r"snapBig \? [0-9.]+f : ([0-9.]+)f\)\s*;\s*// 요소가 작아도")
+    pad_new = grab2(r"snapBig \? [0-9.]+f : ([0-9.]+)f\)\s*;\s*// 요소 가장자리")
+    dock = grab(r"rad \*= ([0-9.]+)f;")
+    vpad = grab(r"bottomBand \? pad \* ([0-9.]+)f")
+    if None in (web_new, node_new, pad_new, dock, vpad):
+        fails.append("자석 상수를 못 읽었어요 (웹 %s · 단추 %s · 여유 %s · 독 %s · 세로 %s)" % (web_new, node_new, pad_new, dock, vpad))
+        return
+    W = 412.0
+    icon_half = 28.0                      # 독·홈 아이콘 반지름(약 56px 아이콘)
+    rad = web_new * W
+    rad_old = 0.066 * W
+    ok = True
+    ok &= rad > rad_old * 1.15
+    ok &= rad >= icon_half + 4            # 아이콘 밖으로도 4px 넘게 붙어요
+    notes.append("자석 계산 · 폰 412px: 웹 반경 %.1fpx (v1.0.13 %.1fpx) — 아이콘 반지름 28px + 여유 %.1fpx"
+                 % (rad, rad_old, rad - icon_half))
+    dock_rad = rad * dock
+    okd = dock_rad >= icon_half + 12
+    notes.append("자석 계산 · 하단 독: 세로 반경 %.1fpx (×%.2f) — 아이콘 반지름 + 여유 %.1fpx" % (dock_rad, dock, dock_rad - icon_half))
+    base = node_new * W
+    pad = pad_new * W
+    okn = base > 0.102 * W * 1.15 and base >= icon_half + 4
+    notes.append("자석 계산 · 접근성 단추: 기본 반경 %.1fpx (v1.0.13 %.1fpx) · 가장자리 여유 %.1fpx · 하단 세로 %.1fpx"
+                 % (base, 0.102 * W, pad, pad * vpad))
+    okp = pad * vpad >= pad * 2.0
+    (notes if ok and okd and okn and okp else fails).append(
+        ("자석 수치 OK · " if (ok and okd and okn and okp) else "자석 수치 실패 · ")
+        + "웹 %.3f·단추 %.3f·여유 %.3f·독 ×%.2f·하단 세로 ×%.2f" % (web_new, node_new, pad_new, dock, vpad))
+
+
 def web_check(notes, fails):
     import http.server
     import socketserver
@@ -168,6 +210,8 @@ def main():
     lj = open(os.path.join(WWW, "launcher.js"), encoding="utf-8").read()
     vj = open(os.path.join(ROOT, "version.json"), encoding="utf-8").read()
     bg = open(os.path.join(ROOT, "android", "app", "build.gradle"), encoding="utf-8").read()
+
+    magnet_numbers(gas, notes, fails)
 
     checks = [
         # ① 하단 정확도 — HandMap / CursorFilter / AimFix 배선
