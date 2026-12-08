@@ -62,7 +62,8 @@ public final class V117Test {
         ok("배경 그림자 0.22 는 새 손으로 안 받음", !HandQuality.accept(0.22f, false, 160f), "0.22 < 0.34");
         ok("얼굴 턱 0.18 은 어두워도 안 받음", !HandQuality.accept(0.18f, false, 60f), "0.18 < 0.28");
         ok("잡고 있던 손은 0.15 까지 유지 (한 프레임 흔들림)", HandQuality.accept(0.15f, true, 160f), "");
-        ok("잡고 있어도 0.02 는 손이 아님 (추적 붕괴)", !HandQuality.accept(0.02f, true, 160f), "");
+        ok("잡고 있어도 0.05 는 손이 아님 (추적 붕괴)", !HandQuality.accept(0.05f, true, 160f), "");
+        ok("handedness 항목이 비어 있으면(0) 모양 검사에 맡김", HandQuality.accept(0f, false, 160f), "");
 
         // 손 크기: 먼 손(0.026)도 받고, 화면을 덮은 얼굴(0.7)은 걸러요
         ok("먼 손 크기 0.026 허용 (예전 0.030 미만은 버렸어요)", HandQuality.sizeOk(0.026f), "");

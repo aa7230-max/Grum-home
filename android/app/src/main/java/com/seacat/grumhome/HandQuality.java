@@ -42,6 +42,9 @@ final class HandQuality {
 
     /** 이 손을 받아들일까 (점수 바닥 검사만 — 모양 검사는 plausibleHand 가 해요) */
     static boolean accept(float score, boolean holding, float luma) {
+        // handedness 항목이 비어 있거나 사실상 0 이면(분류 없음) **모양 검사에 맡겨요**.
+        //  예전 코드도 점수가 없으면 통과시켰어요 — 여기서 버리면 그런 결과에서 손을 다 잃어요.
+        if (score < 0.02f) return true;
         return score >= minScore(holding, luma);
     }
 
