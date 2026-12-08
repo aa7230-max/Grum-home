@@ -34,9 +34,12 @@ final class HandMap {
     static final float THUMB_TIP_W = 0.65f, THUMB_IP_W = 0.35f;
     /** 가리키던 자리로 옮기는 보정의 최대 크기(카메라 비율) — 이보다 크면 보정을 잘라요 */
     static final float AIM_FIX_MAX = 0.22f;
-    /** 보정을 잴 수 있는 '검지가 펴진 가리키는 자세' 문턱: 엄지-검지 거리(손바닥 크기 기준)
-     *  (0.75 = 손을 쫙 편 가리키기. 검지를 엄지 쪽으로 굽히기 시작하면 이 아래로 내려가 곧 얼어요) */
-    static final float AIM_MIN_SEP = 0.75f;
+    /** 보정을 다시 잴 수 있는 '검지가 펴진 가리키는 자세' 문턱: 엄지-검지 거리(손바닥 크기 기준).
+     *  (0.70 = 손을 편 가리키기. 검지를 엄지 쪽으로 굽히기 시작하면 이 아래로 내려가 곧 얼어요) */
+    static final float AIM_MIN_SEP = 0.70f;
+    /** 처음 한 번은 조금 더 너그럽게(0.55): 손을 반쯤 굽힌 자세로 켜도 보정이 0으로 남지 않아요.
+     *  이후 손을 펴고 움직이면 제자리로 천천히 다듬어져요. */
+    static final float AIM_MIN_SEP_FIRST = 0.55f;
     /** 보정이 한 프레임에 움직일 수 있는 최대 (카메라 비율) — 커서가 흐르지 않게 아주 느리게 */
     static final float AIM_FIX_STEP = 0.0007f;
 

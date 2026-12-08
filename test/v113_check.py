@@ -187,8 +187,10 @@ def main():
          and "float rawX = aim.aimX(thX), rawY = aim.aimY(thY);" in hs),
         ("HandSwipe: 예전 '검지 끝 커서' 제거", "private float ix =" not in hs and "pinOffX" not in hs),
         # ② 목표: 엄지 중앙 = 화면 중앙, 끝까지 도달
-        ("AimFix: 가리키는 자세에서만 재기(di ≥ 0.75)", "di < HandMap.AIM_MIN_SEP" in af and "AIM_MIN_SEP = 0.75f" in hm),
-        ("AimFix: 클릭·끌기 중엔 얼림(locked)", "if (locked || !idxExt || di < HandMap.AIM_MIN_SEP) return;" in af),
+        ("AimFix: 가리키는 자세에서만 재기(di ≥ 0.70 · 처음만 0.55)",
+         "di < (on ? HandMap.AIM_MIN_SEP : HandMap.AIM_MIN_SEP_FIRST)" in af
+         and "AIM_MIN_SEP = 0.70f" in hm and "AIM_MIN_SEP_FIRST = 0.55f" in hm),
+        ("AimFix: 클릭·끌기 중엔 얼림(locked)", "if (locked || !idxExt) return;" in af and "if (di < (on ? HandMap.AIM_MIN_SEP" in af),
         ("AimFix: 가만히 있으면 얼림(MOVE_GATE 1.2%)", "MOVE_GATE = 0.012f" in af and "<= MOVE_GATE) return;" in af),
         ("AimFix: 처음엔 바로 적용", "if (!on) { fixX = wantX; fixY = wantY; on = true; return; }" in af),
         ("AimFix: 손을 놓치면 다시 재기(reset)", "void reset() { fixX = 0; fixY = 0; on = false;" in af and "aim.reset();" in hs),

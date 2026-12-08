@@ -38,6 +38,7 @@ public final class HandFeelTest {
         aimFistDrift();
         aimFreeze();
         aimStepLimits();
+        aimFirstMeasure();
         aimReach();
         lag();
         System.out.print(log);
@@ -644,7 +645,23 @@ public final class HandFeelTest {
            String.format(Locale.ROOT, "%.4f → %.4f", before, a.x()));
     }
 
-    // ───────── ⑥-f 보정의 한도 ─────────
+    // ───────── ⑥-f 처음 한 번은 너그럽게, 그 뒤엔 손을 펴야 다시 재요 ─────────
+    private static void aimFirstMeasure() {
+        float[] half = pose(0.47f, 0.44f, 0.5f, false, 0f, 0f);      // 검지를 반쯤 굽힌 자세
+        float[] half2 = pose(0.50f, 0.46f, 0.5f, false, 0f, 0f);     // 같은 자세로 3% 옮김
+        float di = PinchGate.pair(half, 4, 8, palmOf(half));
+        AimFix a = new AimFix();
+        a.update(half, HandMap.thumbX(half), HandMap.thumbY(half), di, extIdx(half), false);
+        ok("반쯤 굽힌 자세(di 0.55~0.70)로 켜도 처음엔 보정을 잡아요",
+           a.ready() && di >= 0.55f && di < 0.70f, String.format(Locale.ROOT, "di=%.2f", di));
+        float fx0 = a.x();
+        for (int i = 0; i < 8; i++)
+            a.update(half2, HandMap.thumbX(half2), HandMap.thumbY(half2), di, extIdx(half2), false);
+        ok("한 번 잰 뒤에는 손을 펴야(0.70) 다시 재요 — 굽힌 채로는 안 흐르러져요",
+           Math.abs(a.x() - fx0) < 1e-6f, String.format(Locale.ROOT, "%.4f", a.x() - fx0));
+    }
+
+    // ───────── ⑥-g 보정의 한도 ─────────
     private static void aimStepLimits() {
         ok("보정은 한 프레임에 카메라 0.07% 넘게 움직이지 않아요",
            Math.abs(HandMap.stepFix(0f, 0.2f) - HandMap.AIM_FIX_STEP) < 1e-6f
@@ -656,7 +673,7 @@ public final class HandFeelTest {
            HandMap.aim(0.98f, 0.10f) == 1f && HandMap.aim(0.02f, -0.10f) == 0f, "");
     }
 
-    // ───────── ⑥-g 엄지 기준으로도 상하좌우 끝까지 닿아요 ─────────
+    // ───────── ⑥-h 엄지 기준으로도 상하좌우 끝까지 닿아요 ─────────
     private static void aimReach() {
         float[][] fixes = {{-0.060f, -0.104f}, {-0.030f, -0.060f}, {0.055f, -0.040f}, {-0.080f, -0.020f}, {0f, 0f}};
         boolean inFrame = true, reach = true;
@@ -683,7 +700,7 @@ public final class HandFeelTest {
         ok("엄지 가로 이동이 화면 가로로 단조 증가 (뒤집히지 않아요)", mono, "");
     }
 
-    // ───────── ⑥-h 손을 옮길 때 뒤늦게 끌려오지 않아요 (래그) ─────────
+    // ───────── ⑥-i 손을 옮길 때 뒤늦게 끌려오지 않아요 (래그) ─────────
     private static void lag() {
         int bigNew = framesTo90(1.05f, 10.0f, 0.40f, 0.48f);
         int smNew = framesTo90(1.05f, 10.0f, 0.40f, 0.412f);

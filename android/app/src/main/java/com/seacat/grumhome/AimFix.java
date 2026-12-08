@@ -9,7 +9,8 @@ package com.seacat.grumhome;
  *   실제로 가리키는 자리보다 커서가 처져요. 그 차이를 이 보정이 되돌려요.
  *
  * 어떻게 재나요
- * - 보정 = (검지가 가리키던 자리 − 엄지 체크포인트). **검지가 펴진 '가리키는 자세'(di ≥ 0.75)에서만** 재요.
+ * - 보정 = (검지가 가리키던 자리 − 엄지 체크포인트). **검지가 펴진 '가리키는 자세'(di ≥ 0.70)에서만** 다시 재요.
+ *   (처음 한 번은 0.55까지 너그럽게 — 반쯤 굽힌 채 켜도 보정이 0으로 남지 않게)
  * - 검지를 굽혀 엄지에 붙이거나 주먹을 쥐면 검지 자리가 무너지는데, 그때는 **재지 않고 얼려** 둬요.
  *   → 클릭하는 동안 보정이 안 바뀌니 커서 이탈이 0이에요.
  * - 손이 **실제로 움직일 때만**(카메라의 1.2% 넘게 벗어날 때) 한 프레임에 {@link HandMap#AIM_FIX_STEP}만큼만 따라가요.
@@ -58,7 +59,8 @@ final class AimFix {
             if (Math.hypot(lastDx, lastDy) > MOVE_GATE) { stillX = thX; stillY = thY; }   // 움직이는 동안은 닻을 끌고 가요
             else { stillX += lastDx * STILL_ALPHA; stillY += lastDy * STILL_ALPHA; }      // 가만히 있으면 닻이 따라붙어요
         }
-        if (locked || !idxExt || di < HandMap.AIM_MIN_SEP) return;   // 검지가 굽었거나 붙였으면 얼려요
+        if (locked || !idxExt) return;                                // 검지가 굽었거나 붙였으면 얼려요
+        if (di < (on ? HandMap.AIM_MIN_SEP : HandMap.AIM_MIN_SEP_FIRST)) return;
         float wantX = HandMap.clampFix(HandMap.indexX(s) - thX);
         float wantY = HandMap.clampFix(HandMap.indexY(s) - thY);
         if (!on) { fixX = wantX; fixY = wantY; on = true; return; }  // 처음엔 바로
