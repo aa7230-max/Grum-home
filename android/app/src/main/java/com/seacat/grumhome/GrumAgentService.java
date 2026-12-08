@@ -859,7 +859,7 @@ public class GrumAgentService extends AccessibilityService {
             // ✋ 카드·결제·비밀번호 화면에서는 건드리지 않아요
             try {
                 AccessibilityNodeInfo root = s.getRootInActiveWindow();
-                if (root != null && s.looksSensitive(root)) return "이 화면(결제·비밀번호)은 zoom 하지 않을게";
+                if (root != null && s.looksSensitive(root)) return "이 화면(결제·비밀번호)은 확대·축소하지 않을게";
             } catch (Throwable ignored) { }
             android.graphics.Path a = new android.graphics.Path();
             a.moveTo(cx - x0, cy); a.lineTo(cx - x1, cy);
@@ -871,7 +871,7 @@ public class GrumAgentService extends AccessibilityService {
                 .build();
             s.markInjected(500);
             return s.dispatchGesture(g, null, null) ? "" : "두 손가락 제스처를 넣지 못했어";
-        } catch (Exception e) { return "zoom 실패: " + e.getMessage(); }
+        } catch (Exception e) { return "확대·축소를 넣지 못했어: " + e.getMessage(); }
     }
 
     /**

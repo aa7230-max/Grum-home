@@ -24,12 +24,15 @@ final class ZeroDrift {
     /** 이보다 깊은(화면 하단) 자리에서는 영점을 잡지 않아요 */
     static final float DEEP_BLOCK = 0.55f;
 
-    private float ox = 0, oy = 0;            // 누적 오프셋
+    private float ox = 0, oy = 0;            // 누적 오프셋 (손이 흘러간 만큼 반대로)
     private float px = Float.NaN, py = Float.NaN;
+    private float refX = Float.NaN, refY = Float.NaN;   // '편한 자세'로 잡아 둔 자리 (이 자리에 커서를 붙여 둬요)
     private long stillFrom = 0;
     private boolean active = false;
 
-    void reset() { ox = 0; oy = 0; px = py = Float.NaN; stillFrom = 0; active = false; }
+    void reset() {
+        ox = 0; oy = 0; px = py = Float.NaN; refX = refY = Float.NaN; stillFrom = 0; active = false;
+    }
 
     float offsetX() { return ox; }
     float offsetY() { return oy; }
@@ -43,19 +46,21 @@ final class ZeroDrift {
      */
     float[] update(float x, float y, float deepK, boolean busy, long now) {
         if (busy || deepK > DEEP_BLOCK) {
-            stillFrom = 0; px = x; py = y; active = false;
+            stillFrom = 0; px = x; py = y; refX = refY = Float.NaN; active = false;
             return new float[]{0, 0};
         }
-        if (Float.isNaN(px)) { px = x; py = y; stillFrom = now; return new float[]{0, 0}; }
+        if (Float.isNaN(px)) { px = x; py = y; stillFrom = now; refX = refY = Float.NaN; return new float[]{0, 0}; }
         float d = (float) Math.hypot(x - px, y - py);
         px = x; py = y;
-        if (d > MOVE_EPS) { stillFrom = now; active = false; return new float[]{0, 0}; }
+        if (d > MOVE_EPS) { stillFrom = now; refX = refY = Float.NaN; active = false; return new float[]{0, 0}; }
         if (stillFrom == 0) stillFrom = now;
         if (now - stillFrom < STILL_MS) return new float[]{0, 0};
+        // 1초 넘게 가만히 있었어요: 그때의 자리를 '편한 자세'로 잡고, 그 뒤 흘러간 만큼을 반대로 흡수해
+        // 커서가 그 자리에 머물게 해요 (중심으로 끌어당기는 게 아니라 '제자리 고정'이에요)
+        if (Float.isNaN(refX)) { refX = x; refY = y; }
         active = true;
-        // 흡수량: 지금 자리가 '중심에서 벗어난 만큼'을 아주 조금씩 되돌려요
-        float sx = Math.max(-MAX_STEP, Math.min(MAX_STEP, -x * RATE));
-        float sy = Math.max(-MAX_STEP, Math.min(MAX_STEP, -y * RATE));
+        float sx = Math.max(-MAX_STEP, Math.min(MAX_STEP, (refX - x) * RATE));
+        float sy = Math.max(-MAX_STEP, Math.min(MAX_STEP, (refY - y) * RATE));
         ox += sx; oy += sy;
         return new float[]{sx, sy};
     }

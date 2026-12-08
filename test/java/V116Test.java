@@ -383,8 +383,18 @@ public final class V116Test {
         ZeroDrift z = new ZeroDrift();
         z.update(0.40f, 0.40f, 0f, false, 0);
         for (int i = 1; i <= 40; i++) z.update(0.40f, 0.40f, 0f, false, i * 33);   // 1.3초 가만히
-        ok("가만히 1초가 지나면 영점을 천천히 잡아요", z.active() && Math.abs(z.offsetX()) > 0f,
-           String.format(Locale.ROOT, "offset %.4f", z.offsetX()));
+        ok("가만히 1초가 지나면 영점이 켜져요", z.active(), "");
+        // 그 뒤 손이 천천히 흘러가도(0.005/초) 커서는 편한 자리에 머물러야 해요
+        float x = 0.40f;
+        long t = 40 * 33;
+        for (int i = 0; i < 60; i++) {           // 2초 동안 0.005/초 흘러감 (카메라 1%)
+            x += 0.005f / 30f;
+            t += 33;
+            z.update(x, 0.40f, 0f, false, t);
+        }
+        float cursor = z.fixX(x);
+        ok("손이 흘러가도 커서는 편한 자리에 머물러요 (밀림 보정)", Math.abs(cursor - 0.40f) < 0.012f,
+           String.format(Locale.ROOT, "손 %.3f → 커서 %.3f (offset %.4f)", x, cursor, z.offsetX()));
         ZeroDrift z2 = new ZeroDrift();
         z2.update(0.40f, 0.40f, 0f, false, 0);
         for (int i = 1; i <= 40; i++) z2.update(0.40f, 0.40f, 0.9f, false, i * 33);
