@@ -12,6 +12,8 @@ import java.util.Random;
  * ③ 손 크기·기울기·잡음이 달라도 엄지-검지 접촉/해제 히스테리시스가 정확
  * ④ 접촉 순간 커서가 '오므리기 직전' 자리에 잠겨 클릭이 빗나가지 않음
  * ⑤ (v1.0.12) 가로(X)도 양옆 끝까지 닿음 · 엄지+중지 = 오른쪽 클릭 · 잠긴 자리가 '평균'에 안착
+ * ⑥ (v1.0.13) 엄지 체크포인트 + '가리키는 자리' 보정: 엄지 중앙 = 화면 중앙,
+ *    검지를 굽히거나 주먹을 쥐어도 커서 이탈 ≈ 0, 끝까지 도달 유지, 움직일 때 따라오는 속도(래그) 단축
  *
  * 실행: javac -d /tmp/hf $(소스 3개) test/java/HandFeelTest.java && java -cp /tmp/hf com.seacat.grumhome.HandFeelTest
  */
@@ -30,6 +32,14 @@ public final class HandFeelTest {
         reachX();
         midTouch();
         anchorSettle();
+        thumbCheckpoint();
+        aimCenter();
+        aimPinchDrift();
+        aimFistDrift();
+        aimFreeze();
+        aimStepLimits();
+        aimReach();
+        lag();
         System.out.print(log);
         if (fails > 0) {
             System.out.println("❌ 실패 " + fails + "건");
@@ -254,47 +264,28 @@ public final class HandFeelTest {
         ok("문턱 사이(0.33±잡음)에서 채터링 없음", flips == 0, "전환 " + flips + "회");
     }
 
-    // ───────── ④ 접촉 순간 커서 잠금 ─────────
+    // ───────── ④ 접촉 순간 커서 잠금 (v1.0.13: 엄지 기준점이라 잠글 것이 거의 없어요) ─────────
     private static void freeze() {
-        CursorFilter f = new CursorFilter(0.75f, 5.8f);
+        Sim s = new Sim();
         ArrayDeque<float[]> hist = new ArrayDeque<>();     // {t, x, y} — HandSwipe.curHist 와 같은 역할
-        float cx = 0.5f, cy = 0.5f;
-        long t = 0;
-        float pp = 0.50f, di = 1.0f;
-        float beforeScreen = 0;
-        for (int i = 0; i < 42; i++) {                      // 1.4초 동안 0.50에 조준
-            t += 33;
-            float sy = f.f(0.50f, t) + f.lead();
-            cx = 0.5f; cy = HandMap.y(sy);
-            beforeScreen = cy;
-            hist.addLast(new float[]{t, cx, cy});
-            while (!hist.isEmpty() && t - hist.peekFirst()[0] > 400) hist.pollFirst();
+        for (int i = 0; i < 42; i++) {
+            s.step(0.47f, 0.44f, 0f, false, 0f, 0f);
+            hist.addLast(new float[]{s.t, s.newX, s.newY});
+            while (!hist.isEmpty() && s.t - hist.peekFirst()[0] > 400) hist.pollFirst();
         }
-        float anchor = -1, atContact = 0, atContactScreen = 0;
-        for (int i = 0; i < 8; i++) {                       // 검지를 오므리며 0.50 → 0.545 로 내려감
-            t += 33;
-            pp = 0.50f + 0.045f * Math.min(1f, (i + 1) / 6f);
-            di = i < 2 ? 0.55f : (i < 4 ? 0.30f : 0.08f);
-            float sy = f.f(pp, t) + f.lead();
-            // 엄지-검지가 가까워지면 커서를 잠가요 (HandSwipe 와 같은 규칙: nearPinch)
-            boolean near = di < PinchGate.APPROACH;
-            float mapped = HandMap.y(sy);
-            if (!near) { cy = mapped; }
-            if (anchor < 0 && di <= PinchGate.ON) {
-                float[] past = ago(hist, t, 170);
-                anchor = past != null && Math.abs(past[1] - cy) < 0.10f ? past[1] : cy;
-                atContact = cy;
-            }
-            hist.addLast(new float[]{t, cx, cy});
-            while (!hist.isEmpty() && t - hist.peekFirst()[0] > 400) hist.pollFirst();
-            if (i == 7) atContactScreen = mapped;
+        float aimX = s.newX, aimY = s.newY, atContact = 0, past = 0;
+        for (int i = 1; i <= 8; i++) {                      // 검지가 엄지로 말려 들어가요 (엄지는 제자리)
+            s.step(0.47f, 0.44f, i / 8f, false, 0f, 0f);
+            hist.addLast(new float[]{s.t, s.newX, s.newY});
+            while (!hist.isEmpty() && s.t - hist.peekFirst()[0] > 400) hist.pollFirst();
         }
-        ok("접촉 순간 커서가 '오므리기 직전' 자리에 잠김",
-           anchor > 0 && Math.abs(anchor - beforeScreen) < 0.03f && Math.abs(anchor - atContactScreen) > 0.02f,
-           String.format(Locale.ROOT, "조준 %.3f · 잠근 자리 %.3f · 지금 손끝 %.3f (튐 %.1f%%p)",
-               beforeScreen, anchor, atContactScreen, (atContactScreen - anchor) * 100));
-        ok("잠그기 직전 프레임에서 커서가 밀리지 않음",
-           Math.abs(atContact - beforeScreen) < 0.02f, String.format(Locale.ROOT, "%.3f vs %.3f", atContact, beforeScreen));
+        float[] a = ago(hist, s.t, 170);
+        atContact = (float) Math.hypot(s.newX - aimX, s.newY - aimY);
+        past = a == null ? 0f : (float) Math.abs(a[1] - s.newX);
+        ok("접촉 순간 커서가 조준한 자리에 그대로 붙어 있어요 (밀리지 않음)",
+           atContact <= 0.002f, String.format(Locale.ROOT, "밀린 양 %.3f%%", atContact * 100));
+        ok("0.17초 전 자리로 잠가도 어긋나지 않아요 (그 사이 커서가 거의 안 움직여요)",
+           past <= 0.002f, String.format(Locale.ROOT, "%.3f%%", past * 100));
     }
 
     private static float[] ago(ArrayDeque<float[]> h, long now, long ms) {
@@ -461,6 +452,347 @@ public final class HandFeelTest {
            String.format(Locale.ROOT, "최대 %.3f%%", maxStep * 100));
         ok("4초 뒤 커서가 손 자리(0.50)에 안착", Math.abs(prev - 0.5f) <= 0.01f,
            String.format(Locale.ROOT, "커서 %.4f", prev));
+    }
+
+    // ═════════ (v1.0.13) 엄지 체크포인트 · '가리키는 자리' 보정 ═════════
+
+    /**
+     * 손 모델(v1.0.13): 조준점(검지 끝)이 A 에 있고, curl 0 = 쭉 펴 가리키기 · 1 = 검지 끝이 엄지 끝에 닿기.
+     * fist 면 네 손가락을 손바닥 안으로 말고, 엄지는 손가락 위로 감싸며 (tdx,tdy) 만큼 안쪽으로 와요.
+     */
+    private static float[] pose(float ax, float ay, float curl, boolean fist, float tdx, float tdy) {
+        float[][] p = new float[21][3];
+        p[0][0] = ax + 0.105f; p[0][1] = ay + 0.185f;      // 손목
+        p[5][0] = ax + 0.028f; p[5][1] = ay + 0.100f;      // 검지 뿌리
+        p[9][0] = ax + 0.058f; p[9][1] = ay + 0.108f;      // 중지 뿌리
+        p[13][0] = ax + 0.090f; p[13][1] = ay + 0.112f;
+        p[17][0] = ax + 0.120f; p[17][1] = ay + 0.122f;
+        // 엄지: #1 → #2 → #3(IP) → #4(끝)
+        float tipX = ax + 0.075f + tdx, tipY = ay + 0.100f + tdy;
+        p[1][0] = ax + 0.055f + tdx * 0.2f; p[1][1] = ay + 0.170f + tdy * 0.2f;
+        p[2][0] = ax + 0.070f + tdx * 0.6f; p[2][1] = ay + 0.145f + tdy * 0.6f;
+        p[3][0] = tipX - 0.001f; p[3][1] = tipY + 0.022f;
+        p[4][0] = tipX; p[4][1] = tipY;
+        // 검지: 쭉 편 끝(A+0.015) → 엄지 끝 쪽으로 curl 만큼
+        float iExtX = ax + 0.015f, iExtY = ay;
+        finger(p, 5, iExtX + (tipX + 0.004f - iExtX) * curl, iExtY + (tipY - iExtY) * curl);
+        finger(p, 9, ax + 0.062f, fist ? ay + 0.130f : ay - 0.005f);
+        finger(p, 13, ax + 0.098f, fist ? ay + 0.132f : ay);
+        finger(p, 17, fist ? ax + 0.122f : ax + 0.133f, fist ? ay + 0.140f : ay + 0.028f);
+        float[] out = new float[63];
+        for (int i = 0; i < 21; i++) { out[i * 3] = p[i][0]; out[i * 3 + 1] = p[i][1]; out[i * 3 + 2] = 0f; }
+        return out;
+    }
+
+    /** 손가락 하나(뿌리 4점)를 손끝까지 일직선으로 심어요 (마디 비율 0.42 · 0.72 · 1.0) */
+    private static void finger(float[][] p, int mcp, float tipX, float tipY) {
+        for (int k = 1; k <= 3; k++) {
+            float f = k == 1 ? 0.42f : k == 2 ? 0.72f : 1f;
+            p[mcp + k][0] = p[mcp][0] + (tipX - p[mcp][0]) * f;
+            p[mcp + k][1] = p[mcp][1] + (tipY - p[mcp][1]) * f;
+        }
+    }
+
+    private static float palmOf(float[] s) { return 0.62f * PinchGate.dist3(s, 0, 9) + 0.38f * PinchGate.dist3(s, 5, 17); }
+
+    /** 손가락이 펴졌나 (앱과 같은 규칙: 손끝이 PIP보다 손목에서 멀면 편 것) */
+    private static boolean extIdx(float[] s) { return PinchGate.dist3(s, 8, 0) > PinchGate.dist3(s, 6, 0) * 1.055f; }
+
+    /**
+     * HandSwipe 의 커서 계산을 그대로 옮긴 계산기 (랜드마크 평활만 생략 — 두 방식에 똑같이 걸려요).
+     * newX/newY = v1.0.13 (엄지 + 보정) · oldX/oldY = v1.0.12 (검지), 각각 같은 무게의 CursorFilter 를 거쳐요.
+     */
+    private static final class Sim {
+        final CursorFilter fx = new CursorFilter(1.05f, 10.0f), fy = new CursorFilter(1.05f, 10.0f);
+        final CursorFilter ox = new CursorFilter(1.05f, 10.0f), oy = new CursorFilter(1.05f, 10.0f);
+        final AimFix aim = new AimFix();
+        long t = 0;
+        float newX = 0.5f, newY = 0.5f, oldX = 0.5f, oldY = 0.5f;
+
+        void step(float ax, float ay, float curl, boolean fist, float tdx, float tdy) {
+            t += 33;
+            float[] s = pose(ax, ay, curl, fist, tdx, tdy);
+            float thx = HandMap.thumbX(s), thy = HandMap.thumbY(s);
+            float palm = palmOf(s);
+            float di = PinchGate.pair(s, 4, 8, palm);
+            aim.update(s, thx, thy, di, extIdx(s), false);
+            newX = HandMap.x(fx.f(aim.aimX(thx), t));
+            newY = HandMap.y(fy.f(aim.aimY(thy), t));
+            oldX = HandMap.x(ox.f(HandMap.indexX(s), t));
+            oldY = HandMap.y(oy.f(HandMap.indexY(s), t));
+        }
+    }
+
+    // ───────── ⑥-a 엄지 체크포인트 ─────────
+    private static void thumbCheckpoint() {
+        float[] open = pose(0.47f, 0.44f, 0f, false, 0f, 0f);
+        float[] pinch = pose(0.47f, 0.44f, 1f, false, 0f, 0f);
+        float wantX = open[4 * 3] * 0.65f + open[3 * 3] * 0.35f;
+        float wantY = open[4 * 3 + 1] * 0.65f + open[3 * 3 + 1] * 0.35f;
+        ok("엄지 체크포인트 = 0.65×#4 + 0.35×#3",
+           Math.abs(HandMap.thumbX(open) - wantX) < 1e-6f && Math.abs(HandMap.thumbY(open) - wantY) < 1e-6f,
+           String.format(Locale.ROOT, "(%.4f, %.4f)", HandMap.thumbX(open), HandMap.thumbY(open)));
+        ok("검지를 굽혀 엄지에 붙여도 체크포인트는 그대로",
+           Math.abs(HandMap.thumbX(pinch) - HandMap.thumbX(open)) < 1e-6f
+               && Math.abs(HandMap.thumbY(pinch) - HandMap.thumbY(open)) < 1e-6f, "");
+        // 엄지 끝이 살짝 말려도(0.02) 체크포인트는 65%만큼(0.013)만 움직여요
+        float[] rolled = open.clone();
+        rolled[4 * 3] += 0.02f;
+        float moved = Math.abs(HandMap.thumbX(rolled) - HandMap.thumbX(open));
+        ok("엄지 끝이 말려도(0.02) 체크포인트는 0.65만큼(0.013)만 따라와요", Math.abs(moved - 0.013f) < 1e-5f,
+           String.format(Locale.ROOT, "%.4f", moved));
+    }
+
+    // ───────── ⑥-b 엄지 중앙 = 화면 중앙 ─────────
+    private static void aimCenter() {
+        AimFix a = new AimFix();
+        float[] s = pose(0.47f, 0.44f, 0f, false, 0f, 0f);
+        float thx = HandMap.thumbX(s), thy = HandMap.thumbY(s);
+        float rawX = HandMap.x(thx), rawY = HandMap.y(thy);
+        ok("엄지를 그대로 비추면 아래·안쪽으로 처져요 (보정 전)",
+           rawY >= 0.74f && Math.hypot(rawX - 0.5f, rawY - 0.5f) >= 0.20f,
+           String.format(Locale.ROOT, "화면 (%.2f, %.2f)", rawX, rawY));
+        a.update(s, thx, thy, PinchGate.pair(s, 4, 8, palmOf(s)), extIdx(s), false);
+        ok("가리키는 자세를 보면 보정이 바로 켜져요",
+           a.ready() && Math.abs(a.x() - HandMap.clampFix(HandMap.indexX(s) - thx)) < 1e-6f, "");
+        float nx = HandMap.x(a.aimX(thx)), ny = HandMap.y(a.aimY(thy));
+        ok("편한 자세에서 엄지 기준점 = 화면 한가운데 (보정 후)",
+           Math.abs(nx - 0.5f) <= 0.05f && Math.abs(ny - 0.5f) <= 0.05f,
+           String.format(Locale.ROOT, "화면 (%.3f, %.3f)", nx, ny));
+        // 상하좌우로 옮겨도 그대로 따라와요 (왜곡 없음): 가로·세로 모두 단조 + 화면 밖으로 안 넘침
+        boolean mono = true;
+        float prev = -1;
+        for (int i = 0; i <= 400; i++) {
+            float v = 0.02f + i / 400f * 0.96f;
+            float m = HandMap.x(a.aimX(v));
+            if (m < prev - 1e-6f) mono = false;
+            prev = m;
+        }
+        ok("엄지 위치를 옮기면 화면도 한 방향으로 따라와요 (왜곡 없음)", mono, "");
+    }
+
+    // ───────── ⑥-c 검지를 굽혀 붙여도 커서가 안 밀려요 ─────────
+    private static void aimPinchDrift() {
+        Sim s = new Sim();
+        float ax = 0.47f, ay = 0.44f;
+        for (int i = 0; i < 12; i++) s.step(ax, ay, 0f, false, 0f, 0f);   // 가리키며 조준
+        float nbX = s.newX, nbY = s.newY, obX = s.oldX, obY = s.oldY;
+        float fixX0 = s.aim.x(), fixY0 = s.aim.y();
+        float devNew = 0, devOld = 0;
+        for (int i = 1; i <= 8; i++) {
+            s.step(ax, ay, i / 8f, false, 0f, 0f);          // 검지가 엄지 쪽으로 말려요 (엄지는 제자리)
+            devNew = Math.max(devNew, (float) Math.hypot(s.newX - nbX, s.newY - nbY));
+            devOld = Math.max(devOld, (float) Math.hypot(s.oldX - obX, s.oldY - obY));
+        }
+        ok("검지를 굽혀 엄지에 붙여도 커서 이탈 0.5% 이하",
+           devNew <= 0.005f, String.format(Locale.ROOT, "최대 %.3f%%", devNew * 100));
+        ok("클릭하는 동안 보정은 얼어 있어요",
+           Math.abs(s.aim.x() - fixX0) < 1e-6f && Math.abs(s.aim.y() - fixY0) < 1e-6f, "");
+        ok("(견줌) 예전 '검지 기준점'이면 같은 동작에 화면 10% 넘게 밀려요",
+           devOld >= 0.10f, String.format(Locale.ROOT, "최대 %.1f%%", devOld * 100));
+    }
+
+    // ───────── ⑥-d 주먹을 쥐어도 커서가 안 밀려요 ─────────
+    private static void aimFistDrift() {
+        Sim s = new Sim();
+        for (int i = 0; i < 12; i++) s.step(0.47f, 0.44f, 0f, false, 0f, 0f);
+        float nbX = s.newX, nbY = s.newY, obX = s.oldX, obY = s.oldY;
+        float fixX0 = s.aim.x(), fixY0 = s.aim.y();
+        float devNew = 0, devOld = 0, fixMove = 0;
+        for (int i = 1; i <= 6; i++) {
+            float k = i / 6f;
+            // 주먹: 손가락이 말리고 엄지가 손가락 위로 감싸며 조금 안쪽으로(-0.012, -0.010) 와요
+            s.step(0.47f, 0.44f, k, k > 0.7f, -0.012f * k, -0.010f * k);
+            devNew = Math.max(devNew, (float) Math.hypot(s.newX - nbX, s.newY - nbY));
+            devOld = Math.max(devOld, (float) Math.hypot(s.oldX - obX, s.oldY - obY));
+            fixMove = Math.max(fixMove, Math.abs(s.aim.x() - fixX0) + Math.abs(s.aim.y() - fixY0));
+        }
+        ok("주먹을 쥐어도 커서 이탈 5% 이하",
+           devNew <= 0.05f, String.format(Locale.ROOT, "최대 %.2f%%", devNew * 100));
+        ok("주먹 쥐는 동안 보정은 얼어 있어요", fixMove <= 0.002f,
+           String.format(Locale.ROOT, "%.4f", fixMove));
+        ok("(견줌) 예전 '검지 기준점'이면 주먹에 화면 15% 넘게 밀려요",
+           devOld >= 0.15f, String.format(Locale.ROOT, "최대 %.1f%%", devOld * 100));
+    }
+
+    // ───────── ⑥-e 가만히 있으면 보정이 흐르지 않아요 ─────────
+    private static void aimFreeze() {
+        Random rnd = new Random(9);
+        AimFix a = new AimFix();
+        float[] base = pose(0.47f, 0.44f, 0f, false, 0f, 0f);
+        a.update(base, HandMap.thumbX(base), HandMap.thumbY(base), PinchGate.pair(base, 4, 8, palmOf(base)), true, false);
+        float fx0 = a.x(), fy0 = a.y(), drift = 0;
+        for (int i = 0; i < 120; i++) {                     // 4초: 엄지는 가만히, 검지만 ±0.25% 떨려요
+            float[] q = base.clone();
+            for (int k = 6; k <= 8; k++) {
+                q[k * 3] += (float) rnd.nextGaussian() * 0.0025f;
+                q[k * 3 + 1] += (float) rnd.nextGaussian() * 0.0025f;
+            }
+            a.update(q, HandMap.thumbX(q), HandMap.thumbY(q), PinchGate.pair(q, 4, 8, palmOf(q)), true, false);
+            drift = Math.max(drift, (float) Math.hypot(a.x() - fx0, a.y() - fy0));
+        }
+        ok("가만히 대고 떨기만 하면 보정이 흐르지 않아요 (화면 흐름 0)",
+           drift <= 0.002f, String.format(Locale.ROOT, "최대 %.4f", drift));
+
+        // 반대로 손을 크게 옮기면 그때는 보정이 천천히 따라와요 (자세가 바뀌어도 자리가 맞게)
+        float[] far = pose(0.55f, 0.50f, 0f, false, 0f, 0f);
+        for (int k = 6; k <= 8; k++) far[k * 3] += 0.02f;    // 손 모양이 조금 달라졌어요
+        float before = a.x();
+        for (int i = 0; i < 40; i++) a.update(far, HandMap.thumbX(far), HandMap.thumbY(far),
+            PinchGate.pair(far, 4, 8, palmOf(far)), true, false);
+        ok("손을 옮기면 보정도 따라가요 (한 프레임 0.07%씩)", Math.abs(a.x() - before) >= 0.005f,
+           String.format(Locale.ROOT, "%.4f → %.4f", before, a.x()));
+    }
+
+    // ───────── ⑥-f 보정의 한도 ─────────
+    private static void aimStepLimits() {
+        ok("보정은 한 프레임에 카메라 0.07% 넘게 움직이지 않아요",
+           Math.abs(HandMap.stepFix(0f, 0.2f) - HandMap.AIM_FIX_STEP) < 1e-6f
+               && Math.abs(HandMap.stepFix(0.2f, 0f) - (0.2f - HandMap.AIM_FIX_STEP)) < 1e-6f,
+           String.format(Locale.ROOT, "%.4f", HandMap.AIM_FIX_STEP));
+        ok("보정 크기는 ±22%로 묶여요",
+           HandMap.clampFix(0.9f) == HandMap.AIM_FIX_MAX && HandMap.clampFix(-0.9f) == -HandMap.AIM_FIX_MAX, "");
+        ok("조준점은 카메라 0~1 밖으로 넘치지 않아요",
+           HandMap.aim(0.98f, 0.10f) == 1f && HandMap.aim(0.02f, -0.10f) == 0f, "");
+    }
+
+    // ───────── ⑥-g 엄지 기준으로도 상하좌우 끝까지 닿아요 ─────────
+    private static void aimReach() {
+        float[][] fixes = {{-0.060f, -0.104f}, {-0.030f, -0.060f}, {0.055f, -0.040f}, {-0.080f, -0.020f}, {0f, 0f}};
+        boolean inFrame = true, reach = true;
+        StringBuilder sb = new StringBuilder();
+        for (float[] f : fixes) {
+            float tL = 0.19f - f[0], tR = 0.81f - f[0], tT = 0.10f - f[1], tB = 0.60f - f[1];
+            inFrame &= tL >= 0.02f && tR <= 0.98f && tT >= 0.02f && tB <= 0.98f;   // 엄지가 화면(카메라) 안에 있나
+            reach &= HandMap.x(HandMap.aim(tL, f[0])) <= 0.001f && HandMap.x(HandMap.aim(tR, f[0])) >= 0.999f
+                  && HandMap.y(HandMap.aim(tT, f[1])) <= 0.001f && HandMap.y(HandMap.aim(tB, f[1])) >= 0.999f;
+            sb.append(String.format(Locale.ROOT, "[%.2f,%.2f]→엄지 x %.2f~%.2f y %.2f~%.2f  ",
+                f[0], f[1], tL, tR, tT, tB));
+        }
+        ok("보정이 달라져도 화면 네 끝에 모두 닿아요", reach, "");
+        ok("그때 엄지는 카메라 안(2~98%)에 있어요 — 손을 더 밀 필요가 없어요", inFrame, sb.toString().trim());
+        // 엄지 위치를 옮기면 화면도 한 방향으로 (단조) + 화면 밖으로 안 넘침
+        boolean mono = true;
+        float prev = -1;
+        for (int i = 0; i <= 400; i++) {
+            float v = 0.02f + i / 400f * 0.96f;
+            float m = HandMap.x(HandMap.aim(v, -0.060f));
+            if (m < prev - 1e-6f) mono = false;
+            prev = m;
+        }
+        ok("엄지 가로 이동이 화면 가로로 단조 증가 (뒤집히지 않아요)", mono, "");
+    }
+
+    // ───────── ⑥-h 손을 옮길 때 뒤늦게 끌려오지 않아요 (래그) ─────────
+    private static void lag() {
+        int bigNew = framesTo90(1.05f, 10.0f, 0.40f, 0.48f);
+        int smNew = framesTo90(1.05f, 10.0f, 0.40f, 0.412f);
+        ok("손을 크게(8%) 옮기면 0.1초(3프레임) 안에 90% 따라와요", bigNew <= 3,
+           String.format(Locale.ROOT, "%d프레임", bigNew));
+        ok("손을 조금(1.2%) 옮겨도 4프레임 안에 90%", smNew <= 4,
+           String.format(Locale.ROOT, "%d프레임", smNew));
+        ok("잠금에서 풀린 첫 프레임에 곧바로 절반 가까이 따라와요 (뒤늦게 끌려오지 않음)",
+           firstStep(1.05f, 10.0f, 0.40f, 0.412f) >= 0.45f && firstStep(1.05f, 10.0f, 0.40f, 0.48f) >= 0.70f,
+           String.format(Locale.ROOT, "1.2%%: %.0f%% · 8%%: %.0f%%",
+               firstStep(1.05f, 10.0f, 0.40f, 0.412f) * 100, firstStep(1.05f, 10.0f, 0.40f, 0.48f) * 100));
+
+        // 계속 옮기는 동안 뒤처지는 정도 (프레임): v1.0.12 필터와 견줘요
+        float nMod = trail(0.0035f, false), lMod = trail(0.0035f, true);
+        float nSlow = trail(0.0015f, false), lSlow = trail(0.0015f, true);
+        float nFast = trail(0.009f, false), lFast = trail(0.009f, true);
+        ok("계속 옮길 때 뒤처짐이 예전보다 25% 이상 줄었어요 (보통 속도)",
+           nMod <= lMod * 0.75f, String.format(Locale.ROOT, "예전 %.2f → 지금 %.2f프레임", lMod, nMod));
+        ok("천천히 옮길 때도 더 붙어서 따라와요",
+           nSlow <= lSlow, String.format(Locale.ROOT, "예전 %.2f → 지금 %.2f프레임", lSlow, nSlow));
+        ok("빠르게 지나갈 때는 예전만큼 즉각적이에요",
+           nFast <= lFast + 0.1f, String.format(Locale.ROOT, "예전 %.2f → 지금 %.2f프레임", lFast, nFast));
+
+        // 그래도 가만히 있을 땐 떨리지 않아요 (앱이 쓰는 설정 그대로)
+        Random rnd = new Random(7);
+        float worst = 0;
+        for (float y0 : new float[]{0.30f, 0.42f, 0.50f, 0.56f}) {
+            CursorFilter f = new CursorFilter(1.05f, 10.0f);
+            long t = 0;
+            float min = 9f, max = -9f;
+            for (int i = 0; i < 120; i++) {
+                t += 33;
+                float oy = HandMap.y(f.f(y0 + (float) rnd.nextGaussian() * 0.0025f, t));
+                if (i > 45) { min = Math.min(min, oy); max = Math.max(max, oy); }
+            }
+            float allow = y0 > 0.54f ? 0.020f : 0.006f;
+            if (max - min > allow) worst = Math.max(worst, max - min - allow);
+        }
+        ok("빠르게 튜닝해도 가만히 있으면 떨리지 않아요", worst <= 0f, "");
+    }
+
+    /** 잠금에서 풀린 직후 첫 프레임에 이동량의 몇 %를 따라왔나 */
+    private static float firstStep(float minCut, float beta, float from, float to) {
+        CursorFilter f = new CursorFilter(minCut, beta);
+        long t = 0;
+        for (int i = 0; i < 20; i++) f.f(from, t += 33);
+        return (f.f(to, t += 33) - from) / (to - from);
+    }
+
+    /** 일정한 속도로 계속 옮길 때 커서가 몇 프레임만큼 뒤처지나 (legacy = v1.0.12 필터) */
+    private static float trail(float per, boolean legacy) {
+        CursorFilter f = null; LegacyFilter g = null;
+        if (legacy) g = new LegacyFilter(0.62f, 5.6f); else f = new CursorFilter(1.05f, 10.0f);
+        long t = 0;
+        float v = 0.30f, sum = 0;
+        int n = 0;
+        for (int i = 0; i < 20; i++) { t += 33; if (legacy) g.f(v, t); else f.f(v, t); }
+        for (int i = 1; i <= 40; i++) {
+            t += 33; v += per;
+            float out = legacy ? g.f(v, t) : f.f(v, t);
+            if (i > 20) { sum += (v - out) / per; n++; }
+        }
+        return sum / Math.max(1, n);
+    }
+
+    /** v1.0.12 의 CursorFilter 를 그대로 옮긴 '예전' 필터 — 이번 판이 얼마나 덜 끌려오는지 견줄 때만 써요 */
+    private static final class LegacyFilter {
+        final float minCut, beta;
+        float x = Float.NaN, xAvg = Float.NaN, dx = 0, lastRaw = Float.NaN;
+        long t = 0, stillSince = 0;
+        boolean rest = true;
+        LegacyFilter(float m, float b) { minCut = m; beta = b; }
+        static float a(float cut, float dt) { return 1f / (1f + 1f / (6.2832f * cut * dt)); }
+        float f(float v, long now) {
+            if (Float.isNaN(x)) { x = v; xAvg = v; lastRaw = v; t = now; stillSince = now; return v; }
+            float dt = Math.max(0.008f, (now - t) / 1000f);
+            t = now;
+            xAvg += (v - xAvg) * 0.055f;
+            float d = Math.abs(v - x);
+            if (d <= 0.0075f) { if (stillSince == 0) stillSince = now; if (!rest && now - stillSince >= 150) { rest = true; dx = 0; } }
+            else stillSince = 0;
+            if (rest) {
+                if (d > 0.0075f * 1.55f) rest = false;
+                else {
+                    float gap = xAvg - x;
+                    if (Math.abs(gap) > 0.0008f) x += gap * 0.25f;
+                    lastRaw = v;
+                    return x;
+                }
+            }
+            float sp = (v - lastRaw) / dt;
+            lastRaw = v;
+            dx += a(1f, dt) * (sp - dx);
+            x += a(minCut + beta * Math.abs(dx), dt) * (v - x);
+            return x;
+        }
+    }
+
+    /** 커서가 목표의 90%까지 따라오는 데 걸린 프레임 수 (시작값에 20프레임 정착시킨 뒤 한 번에 옮겨요) */
+    private static int framesTo90(float minCut, float beta, float from, float to) {
+        CursorFilter f = new CursorFilter(minCut, beta);
+        long t = 0;
+        for (int i = 0; i < 20; i++) f.f(from, t += 33);
+        float want = from + (to - from) * 0.90f;
+        for (int i = 1; i <= 60; i++) {
+            float v = f.f(to, t += 33);
+            if ((to > from && v >= want) || (to < from && v <= want)) return i;
+        }
+        return 99;
     }
 
     /** 두 랜드마크(21점 평탄 배열)를 정확히 d 만큼 떼어 놓아요 (x축 방향) */

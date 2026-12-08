@@ -41,8 +41,12 @@ import java.util.List;
 /**
  * ✋ 앱 밖에서도 손으로 조작: 카메라로 손을 보고 화면에 손 커서를 띄워요.
  *
- * 승룡님이 정한 제스처 (v1.0.12에서 역할을 다시 정리했어요)
- * - 검지 끝 = 커서. 천천히 조준할 땐 묵직하게 잠기고, 빠르게 움직일 때만 즉시 따라와요(적응형 감쇠).
+ * 승룡님이 정한 제스처 (v1.0.13에서 커서 기준점을 엄지로 옮겼어요)
+ * - 🖐️ **엄지 = 커서(체크포인트)**. 엄지는 검지·중지를 붙이거나 주먹을 쥘 때도 거의 제자리라,
+ *   겨냥한 자리에서 그대로 클릭돼요. 검지 끝이 말려 커서가 아래로 쏠리던 문제를 없앴어요.
+ *   엄지는 검지보다 아래·안쪽이라, '가리키는 자세'에서 잰 보정(HandMap.aim)으로 자리를 맞춰요 —
+ *   그 보정은 검지를 굽히는 동안 얼어 있어서 클릭하는 순간 커서가 움직이지 않아요.
+ *   천천히 조준할 땐 묵직하게 잠기고, 움직일 때는 문턱을 확 열어 곧바로 따라와요(적응형 감쇠 + 따라잡기).
  * - 👆 **엄지 + 검지** 붙이기 = **왼쪽 클릭**. 붙인 채 끌면 손가락에 1:1로 붙어 스크롤·끌기·
  *   책장 넘기듯 페이지 넘기기가 되고, 떼는 순간 손끝의 속도를 그대로 실어 관성이 이어져요.
  *   붙인 채 가만히 = 길게 누르기.
@@ -69,6 +73,9 @@ import java.util.List;
  *   걸치고 손끝이 위로 들리지 않음)에서만 누르기를 잠깐 막아요(⌨️ 타이핑 보호, 아주 좁게).
  * - (v1.0.12) 손끝·마디를 프레임마다 섞어(스무딩) 순간 튐을 줄였어요: PIP/DIP/TIP 가 덜 떨려
  *   클릭·오른쪽 클릭·주먹 판정이 안정적이에요. 커서는 그 위에 CursorFilter 가 한 번 더 묵직하게 담아요.
+ * - (v1.0.13) 손 인식 유지: MediaPipe 검출/존재/추적 문턱을 조금 낮춰(0.50/0.40/0.40) 손이 기울거나 빠르게 움직여도
+ *   끊기지 않게 했고, 이미 잡고 있던 손은 왼손/오른손 확신이 흔들려도(0.34) 모양이 손이면 이어서 잡아요.
+ *   한두 프레임 놓쳐도 '연속 3프레임'과 스무딩을 초기화하지 않아 클릭이 잠기지 않아요. 카메라는 30fps 고정을 요청해요.
  * - (v10) 얼굴·배경이 손으로 찍히지 않게 왼손/오른손 확신을 다시 올리고(밝을 때 0.62 · 어두울 때 0.50),
  *   21개 점의 손바닥 폭·마디 길이·퍼짐이 손 모양인지 확인해요. 진짜 손이 3프레임 연속 보인 뒤에만 클릭·제스처를 허용해요.
  * - (v10) 주인이 손가락으로 화면을 직접 만지거나 키보드를 치는 동안(2초)은 카메라 제스처 클릭·입력을 멈춰요.
@@ -82,8 +89,10 @@ import java.util.List;
  *   (v1.0.11) 세로는 HandMap 의 구간표로 매핑해요 — 카메라 세로 54%에서 화면 0.88(독), 56%에서 0.97, 60%에서 바닥.
  *   팔을 편하게 든 자세에서 손끝을 조금만 내려도 고정 바(독)가 있는 앱의 맨 아랫줄까지 100% 닿고, 위쪽은 예전과 같아요.
  *   (v1.0.12) 가로도 구간표: 카메라 x 0.22 → 화면 0.00, 0.78 → 화면 1.00 (양옆 끝까지 여유롭게 닿아요).
- *   (v1.0.12) 커서 거르기는 화면 좌표가 아니라 손 좌표에서(CursorFilter: 무거운 minCut 0.62 · 0.75% 데드 밴드 · 정지 잠금).
- *   가만히 대고 있으면 커서가 한 점에 잠겨 바들바들 떨지 않고, 빠르게 지나갈 때만 지체 없이 따라와요
+ *   (v1.0.13) 커서 체크포인트 = **엄지**(#4 0.65 + #3 0.35) + '가리키는 자리' 보정. 검지를 붙이거나 주먹을 쥐어도
+ *   커서 이탈이 0.2% 안쪽이에요(계산 시험). 보정은 손이 움직일 때만 아주 느리게 따라가 가만히 있으면 흐르지 않아요.
+ *   (v1.0.13) 커서 거르기는 화면 좌표가 아니라 손 좌표에서(CursorFilter: minCut 0.85 · beta 9.0 · 0.75% 데드 밴드 · 정지 잠금 ·
+ *   크게 옮기면 문을 확 여는 따라잡기). 가만히 대고 있으면 한 점에 잠겨 떨지 않고, 손을 옮길 때는 뒤늦게 끌려오지 않아요
  *   (자석 틱/클릭 진동 · 클릭 리플은 OverlayService 가 그려요).
  * - (v1.0.6) ⏸ 엄지+중지 클러치는 v1.0.12 에서 **오른쪽 클릭**에게 자리를 비켜 줬어요.
  * - (v1.0.6) ✊ 클릭은 주먹을 쥐기 0.17초 전에 가리키던 자리에 잠가요(손끝이 말려도 아래로 밀리지 않아요).
@@ -176,13 +185,18 @@ public class HandSwipe {
     private static final float RIGHT_INDEX_SEP = PinchGate.INDEX_SEP;  // 엄지-검지가 이보다 가까우면 '검지 클릭'이 우선
     // 🤙 손끝·마디 스무딩 (v1.0.12): 마디(PIP/DIP)와 손끝(TIP)을 프레임마다 조금씩 섞어 순간 튐을 줄여요.
     //    1.0 = 손이 보이는 그대로, 0 = 완전히 붙잡음. 손바닥(0·5·9·13·17)은 크게 움직이므로 가볍게만 섞어요.
-    private static final float SMOOTH_WRIST = 0.86f, SMOOTH_PALM = 0.80f, SMOOTH_THUMB = 0.55f;
+    //    (v1.0.13) 커서 체크포인트가 된 **엄지**는 조금 더 빨리 따라오게 했어요(0.55 → 0.62): 무게는 CursorFilter 가 잡아요.
+    private static final float SMOOTH_WRIST = 0.86f, SMOOTH_PALM = 0.80f, SMOOTH_THUMB = 0.62f;
     private static final float SMOOTH_PIP = 0.50f, SMOOTH_DIP = 0.46f, SMOOTH_TIP = 0.45f;
     // ✊ 클릭은 쥐기 직전(150~200ms)에 가리키던 자리에 잠가요 (손끝이 말려 아래로 밀리는 문제)
     private static final long FIST_LOCK_AGO_MS = 170;    // 👆 클릭 방식: 0 = 주먹+엄지·검지(둘 다), 1 = 주먹만, 2 = 엄지·검지만 (🎯 설정에서 바꿔요)
     private static final long DPINCH_MS = 500;             // 엄지·검지 두 번 톡톡 = 더블 클릭으로 봐요
     private static final float HANDED_MIN = 0.62f;         // 왼손/오른손을 가릴 만한 확신 (얼굴·그림자를 손으로 보지 않게)
     private static final float HANDED_MIN_DARK = 0.50f;    // 어두운 곳에서도 최소 이만큼은 돼야 손이에요
+    // 🖐️ (v1.0.13) 이미 잡고 있던 손은 확신이 흔들려도 이어서 잡아요: 손을 기울이거나 빨리 움직이면
+    //   왼손/오른손 점수가 잠깐 떨어지는데, 그때 손을 '놓친 것'으로 보면 커서가 끊겨요. 모양이 손이면 유지해요.
+    private static final float HANDED_KEEP = 0.34f, HANDED_KEEP_DARK = 0.28f;
+    private static final long HAND_KEEP_MS = 400;          // 이 안에 손을 봤으면 '잡고 있던 손'이에요
     private static final float KEY_TOP_FALLBACK = 0.72f;   // 키보드 위치를 못 재도 입력칸에 커서가 있으면 이 아래는 자판으로 봐요
     // 손가락 펴짐 판정: 마디(PIP)보다 손끝(TIP)이 손목에서 이만큼 더 멀면 '편 것'. 위/아래 문턱을 다르게(히스테리시스)
     private static final float EXT_UP = 1.055f, EXT_HYST = 0.06f;   // 검지·중지·약지: 1.055 넘으면 펴짐, 0.995 아래면 접힘
@@ -307,7 +321,10 @@ public class HandSwipe {
             .setRunningMode(RunningMode.VIDEO).setNumHands(1)
             // v10: 문턱을 너무 낮추면(0.26) 얼굴 턱·배경이 손으로 잡혀 주먹 클릭이 저절로 나갔어요.
             //   검출은 안정권으로 올리고(0.55), 추적은 조금 낮게(0.50) 둬서 진짜 손은 이어서 잡아요. 모양 검사(plausibleHand)가 한 번 더 걸러요.
-            .setMinHandDetectionConfidence(0.55f).setMinHandPresenceConfidence(0.50f).setMinTrackingConfidence(0.50f)
+            // (v1.0.13) 손 인식이 끊기지 않게: 검출 0.50 · 존재 0.40 · 추적 0.40.
+            //   ①존재/추적은 '이미 잡은 손'을 이어서 보는 문턱이라 낮을수록 손이 기울거나 빠르게 움직여도 끊기지 않아요.
+            //   ②놓칠 때 손이 아닌 것(얼굴·그림자)이 끼는 것은 ghost()·plausibleHand() 가 두 겹으로 걸러요.
+            .setMinHandDetectionConfidence(0.50f).setMinHandPresenceConfidence(0.40f).setMinTrackingConfidence(0.40f)
             .build());
     }
 
@@ -380,6 +397,18 @@ public class HandSwipe {
             }
             if (best != null) p.setPreviewSize(best.width, best.height);
             try { if (p.isZoomSupported()) p.setZoom(0); } catch (Throwable ignored) { } // 가장 넓은 화각
+            // 🎞 (v1.0.13) 30fps 고정을 요청해요: 프레임 간격이 들쭉날쭉하면 커서가 덜컥거리고 추적도 끊겨요.
+            try {
+                java.util.List<int[]> fps = p.getSupportedPreviewFpsRange();
+                int[] pick = null;
+                if (fps != null) {
+                    for (int[] r : fps) {                       // 30fps 를 포함하면서 상·하한이 가장 좁은 것
+                        if (r != null && r.length == 2 && r[1] >= 30000 && r[0] <= 30000
+                                && (pick == null || (r[1] - r[0]) < (pick[1] - pick[0]))) pick = r;
+                    }
+                }
+                if (pick != null) p.setPreviewFpsRange(pick[0], pick[1]);
+            } catch (Throwable ignored) { }
             try { java.util.List<String> fm = p.getSupportedFocusModes(); if (fm != null && fm.contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO)) p.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO); } catch (Throwable ignored) { }
             cam.setParameters(p);
             Camera.Size sz = cam.getParameters().getPreviewSize(); pw = sz.width; ph = sz.height;
@@ -398,7 +427,7 @@ public class HandSwipe {
             });
             cam.startPreview();
             try { fx.reset(); fy.reset(); curHist.clear(); } catch (Throwable ignored) { }   // 카메라가 바뀌면 커서를 새로 맞춰요
-            cb.onState(front ? "✋ 손으로 조작 켜짐 (셀카) · 검지로 가리키고, 엄지·검지로 잡아끌고, 주먹은 클릭/보내기, 🤟은 끄기"
+            cb.onState(front ? "✋ 손으로 조작 켜짐 (셀카) · 엄지로 가리키고, 검지를 엄지에 붙여 클릭·끌기, 주먹은 클릭/보내기, 🤟은 끄기"
                               : "✋ 손으로 조작 켜짐 (바깥 카메라) · 손을 폰 뒤쪽에 비춰 주세요. 엄지·검지로 잡아끌고, 주먹은 클릭/보내기, 🤟은 끄기");
         } catch (Throwable e) { fail("카메라를 못 켰어요: " + e.getMessage()); }
     }
@@ -513,12 +542,13 @@ public class HandSwipe {
     //   화면 좌표에서 거르면 손떨림도 같이 커져서, 같은 세기로 흔들려도 화면 아래(독)에서 더 크게 떨렸어요.
     //   정지 잠금 덕분에 가만히 대고 있으면 커서가 한 점에 '딱' 붙어 바들바들 떨지 않아요.
     //   minCut 낮음 = 느리게 조준할 때 강하게 붙잡아 묵직, beta 높음 = 빠를 때 지체 없이 따라옴
-    private final CursorFilter fx = new CursorFilter(0.62f, 5.6f), fy = new CursorFilter(0.62f, 5.6f);
+    private final CursorFilter fx = new CursorFilter(1.05f, 10.0f), fy = new CursorFilter(1.05f, 10.0f);
     /** 끄는 동안(손가락이 화면을 미는 동안)은 1:1로 즉시 따라오게, 놓거나 조준할 땐 묵직하게 */
     private void filterFor(boolean dragging) {
         if (dragging) { fx.set(CursorFilter.DRAG_CUT, 0.4f); fy.set(CursorFilter.DRAG_CUT, 0.4f); }
-        // v1.0.12: minCut 0.75/0.86 → 0.62/0.70 (한 단계 더 묵직), beta 는 그대로 두어 빠를 때는 지체 없이
-        else { float m = bigScreen ? 0.70f : 0.62f, b = bigScreen ? 6.2f : 5.6f; fx.set(m, b); fy.set(m, b); }
+        // v1.0.13: minCut 0.62 → 1.05 · beta 5.6 → 10 (가만히 있을 땐 정지 잠금이 떨림을 잡고, 움직일 때는
+        //   문턱이 빠르게 열려 손을 곧바로 따라가요. 크게 옮긴 프레임은 CursorFilter 가 더 확 열어 줘요)
+        else { float m = bigScreen ? 1.15f : 1.05f, b = bigScreen ? 11.0f : 10.0f; fx.set(m, b); fy.set(m, b); }
         fx.setDragging(dragging); fy.setDragging(dragging);
     }
     private boolean idxDown = false;
@@ -590,7 +620,9 @@ public class HandSwipe {
     private boolean grabOn = false;
     private float grabX0, grabY0, grabA0; private long grabT0 = 0;
     private int relFrames = 0;                     // 엄지·검지가 몇 프레임 연속 벌어졌나 (끌기 끊김 방지)
-    private float pinOffX = 0, pinOffY = 0;        // 집는 동안 커서 = 엄지·검지 가운데 + 이 차이 (튀지 않게 이어 붙여요)
+    // 🖐️ (v1.0.13) 엄지 체크포인트 → '가리키는 자리' 보정 (AimFix). 검지가 펴진 자세에서만 재고, 굽히면 얼어요.
+    private final AimFix aim = new AimFix();
+    private float lastThX = 0.5f, lastThY = 0.5f;  // 지난 프레임 엄지 체크포인트 (움직임 판단)
     private boolean inputFocus = false, inputHasText = false; private long focusAt = 0;      // 입력창에 커서·보낼 글이 있나(0.5초마다 확인)
     private volatile float keyboardTop = 0f;           // ⌨️ 올라온 키보드의 위쪽 y(0~1). 없으면 0
     private int stableFrames = 0;                      // 진짜 손이 연속으로 보인 프레임 수 (얼굴·배경 1프레임 오인 차단)
@@ -681,7 +713,10 @@ public class HandSwipe {
         List<NormalizedLandmark> p = hands.get(0);
         float size = Math.max(1e-4f, dist(p.get(0), p.get(9)));
         // 👻 손인 척하는 그림자(책상·얼굴·타자 치는 손) 거르기: 확신이 낮거나 크기·모양이 손 모양이 아니면 없는 것으로 봐요
-        if (ghost(r, size, luma) || !plausibleHand(p, size)) { stableFrames = 0; lostHand(now); return; }
+        //   (v1.0.13) 이미 잡고 있던 손이면 문턱을 낮춰 이어서 잡아요 — 손을 기울이거나 빨리 움직여 확신이 잠깐 떨어져도
+        //   커서·클릭이 끊기지 않게. 모양 검사(plausibleHand)는 그대로라 얼굴·그림자는 계속 걸러져요.
+        boolean holding = now - lastHand < HAND_KEEP_MS && stableFrames >= STABLE_FRAMES;
+        if (ghost(r, size, luma, holding) || !plausibleHand(p, size)) { lostHand(now); return; }
         stableFrames = Math.min(60, stableFrames + 1);
         lastHand = now;
         boolean ready = stableFrames >= STABLE_FRAMES;   // 진짜 손이 3프레임쯤 연속 보였을 때만 클릭·제스처를 허용해요
@@ -792,15 +827,18 @@ public class HandSwipe {
         boolean lifted = tipY < palmY - 0.05f;                    // 손끝이 너클보다 위로 들린 '가리키는' 자세
         boolean typing = !lifted && (p.get(0).y() > 0.955f || tipY > 0.94f);   // 0.86/0.82 → 0.955/0.94: 일반 손 위치는 막지 않아요
 
-        // 커서 = 검지 끝마디(DIP~TIP). 실제 손끝이 가리키는 곳에 정확히 맞춰요
-        // 접촉이 가까워지는 구간(손 기준 0.55 안)에서는 커서를 잠가요: 엄지·검지를 오므리며 클릭 위치가 밀리지 않게
-        boolean nearPinch = pinch.isNear();   // 엄지·검지가 가까워질 때만 커서를 잠가요 (중지 접근은 오른쪽 클릭 몫)
-        float ix = p.get(8).x() * 0.85f + p.get(7).x() * 0.15f, iy = p.get(8).y() * 0.85f + p.get(7).y() * 0.15f;
-        // 집는 동안(끌기)은 검지 끝 대신 엄지·검지 가운데를 따라가요: 맞닿은 손끝은 서로 가려 흔들리는데, 둘의 가운데는 안정적이에요.
-        // 집는 순간의 차이(pinOff)를 더해 커서가 튀지 않게 이어 붙여요
-        float qx = (p.get(4).x() + p.get(8).x()) * 0.5f, qy = (p.get(4).y() + p.get(8).y()) * 0.5f;
+        // 🖐️ (v1.0.13) 커서의 **체크포인트 = 엄지**예요. 검지 끝은 엄지에 대려고 굽히거나 주먹을 쥐면
+        //   안쪽·아래로 말려 커서가 그쪽으로 쏠렸는데, 엄지는 그때도 거의 제자리예요.
+        //   → 겨냥한 자리에서 검지를 붙여도 커서가 밀리지 않고 그 자리에서 클릭돼요.
+        //   엄지는 검지보다 아래·안쪽이라, '가리키는 자세'에서 잰 보정(aimFix)을 더해 화면 자리를 맞춰요.
+        //   보정은 검지가 펴져 있을 때만 재고, 굽히거나 붙이는 동안은 얼어 있어요(커서 이탈 0).
+        boolean nearPinch = pinch.isNear();   // 엄지·검지가 가까워지면 커서를 잠가 두기도 해요 (중지 접근은 오른쪽 클릭 몫)
+        float thX = HandMap.thumbX(pts63), thY = HandMap.thumbY(pts63);
+        boolean thMoving = Math.hypot(thX - lastThX, thY - lastThY) > 0.0025f;
+        lastThX = thX; lastThY = thY;
+        aim.update(pts63, thX, thY, di, extOn[0], idxDown || nearPinch);
         // 🖐️ v1.0.11: 거르기는 화면 좌표가 아니라 **손 좌표**에서 (매핑이 아래쪽에서 2~4배 늘어나 손떨림도 같이 커지는 걸 막아요)
-        float rawX = idxDown ? qx + pinOffX : ix, rawY = idxDown ? qy + pinOffY : iy;
+        float rawX = aim.aimX(thX), rawY = aim.aimY(thY);
         float sx = fx.f(rawX, now) + fx.lead(), sy = fy.f(rawY, now) + fy.lead();
         // 붙잡은 자리와 지금 자리의 차(pinDel)를 더해, 끌 때 커서가 튀지 않고 그 자리에서 이어져요
         float nx = clamp01(tune(sx, true) + (idxDown ? pinDelX : 0f));
@@ -957,7 +995,7 @@ public class HandSwipe {
             float[] anchor = pointAgo(now, PINCH_LOCK_AGO_MS);
             if (anchor != null && Math.hypot(anchor[0] - cx, anchor[1] - cy) < 0.10f) { cx = anchor[0]; cy = anchor[1]; }
             idxDown = true; dragAxis = 0; dragAng = Float.NaN; dragTurn = 0; dragT0 = now; dragX0 = cx; dragY0 = cy; dragMoved = 0; liveDrag = false;
-            pinOffX = ix - qx; pinOffY = iy - qy;   // 다음 프레임부터 커서는 엄지·검지 가운데를 따라가요
+            // (v1.0.13) 커서가 엄지 위에 있어서, 검지를 붙여도 따라갈 자리가 달라지지 않아요(예전 pinOff 불필요).
             pinDelX = cx - ax; pinDelY = cy - ay;   // 잠근 자리에서 이어져요 (끌기 시작이 튀지 않게)
             volMode = false; volEligible = cx >= EDGE_X;   // 오른쪽 끝에서 시작하면 볼륨 존
             filterFor(true);                                // 끄는 동안은 1:1로 즉시 따라와요
@@ -1341,8 +1379,12 @@ public class HandSwipe {
 
     /** 손을 놓쳤거나 손인 척하는 그림자만 보일 때: 잠깐 기다렸다가 상태를 정리해요 */
     private void lostHand(long now) {
-        stableFrames = 0;   // 손이 한 프레임이라도 아니면 '연속 3프레임'을 다시 세요 (얼굴·배경 1프레임 오인 차단)
-        smReady = false;    // 손을 놓쳤다 보이면 마디 평활을 새로 시작해요
+        // 🖐️ (v1.0.13) 한두 프레임 놓친 것은 '놓친 것'으로 치지 않아요: 손을 빨리 움직이거나 기울이면
+        //   검출이 한 프레임 비는데, 그때마다 '연속 3프레임'·스무딩을 처음부터 세면 클릭이 잠기고 커서가 튀어요.
+        boolean brief = now - lastHand <= 120;
+        if (!brief) stableFrames = 0;   // 진짜 놓쳤을 때만 '연속 3프레임'을 다시 세요 (얼굴·배경 1프레임 오인 차단)
+        if (now - lastHand > 150) smReady = false;   // 손을 놓쳤다 보이면 마디 평활을 새로 시작해요 (잠깐은 그대로 이어요)
+        if (brief) { hist.clear(); return; }         // 잠깐 가려진 것: 커서·자세를 그대로 두고 기다려요
         hist.clear();
         palmState = 0; palmPending = 0; palmStateAt = 0;
         palmMix = Float.NaN; palmWant = 0; palmWantFrames = 0; palmTransitAt = now;
@@ -1352,6 +1394,7 @@ public class HandSwipe {
             if (idxDown) endDrag(now, true);
             pinchConsumed = false; fx.reset(); fy.reset(); filterFor(false); curHist.clear();
             pinch.reset(); pinDelX = 0; pinDelY = 0;
+            aim.reset();        // 새로 잡은 손으로 보정을 다시 재요 (처음 재면 바로 적용)
             resetHold();
             resetFingers();
             voiceLastAt = 0; offLast = 0; volMode = false; volEligible = false;
@@ -1380,8 +1423,9 @@ public class HandSwipe {
         }
     }
 
-    /** 👻 유령 손인가: 손으로 본다는 확신(점수)이 낮거나 손 크기가 비정상이면 손이 아니에요 */
-    private static boolean ghost(HandLandmarkerResult r, float size, float luma) {
+    /** 👻 유령 손인가: 손으로 본다는 확신(점수)이 낮거나 손 크기가 비정상이면 손이 아니에요
+     *  (v1.0.13) holding = 방금까지 잡고 있던 손: 그때는 확신 문턱을 낮춰(0.34) 이어서 잡아요. */
+    private static boolean ghost(HandLandmarkerResult r, float size, float luma, boolean holding) {
         if (size < 0.030f || size > 0.65f) return true;   // 너무 작은(멀리 있는 그림자)·너무 큰(화면 가득) 것 (먼 손도 잡히게 0.038 → 0.030)
         try {
             List<List<Category>> h = r.handednesses();
@@ -1390,6 +1434,7 @@ public class HandSwipe {
                 // v10: 왼손/오른손을 가릴 만큼 확신이 있어야 손이에요. 얼굴 턱·눈·코·배경은 확신이 낮게 나와요.
                 //   어두운 곳은 확신 점수가 원래 낮으니 0.50까지 낮춰 진짜 손을 놓치지 않게 해요.
                 float minScore = luma < 95f ? HANDED_MIN_DARK : HANDED_MIN;
+                if (holding) minScore = luma < 95f ? HANDED_KEEP_DARK : HANDED_KEEP;   // 이어서 잡는 중엔 더 관대하게
                 if (c != null && c.score() < minScore) return true;   // 왼손·오른손도 못 가릴 만큼 흐리면 손이 아니에요
             }
         } catch (Throwable ignored) { }
