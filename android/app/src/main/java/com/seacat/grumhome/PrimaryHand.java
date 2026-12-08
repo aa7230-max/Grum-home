@@ -13,8 +13,8 @@ package com.seacat.grumhome;
  * - 주 손을 0.35초 넘게 못 보면 락을 풀어 새 손을 고를 수 있게 해요(카메라를 바꾸거나 손을 바꿀 때).
  */
 final class PrimaryHand {
-    /** 후보를 받아들이는 최소 손 크기(정규 좌표 #0↔#9) — 너무 작으면 배경이에요 */
-    static final float MIN_SIZE = 0.030f;
+    /** 후보를 받아들이는 최소 손 크기(정규 좌표 #0↔#9) — 너무 작으면 배경이에요 (v1.0.17: HandQuality 와 같은 값) */
+    static final float MIN_SIZE = HandQuality.SIZE_MIN;
     /** 주 손을 놓친 지 이만큼 지나면 락을 풀어요 */
     static final long HOLD_MS = 350;
     /** 주 손에서 이만큼(손 크기 배) 벗어난 후보는 다른 손으로 봐요 */
@@ -44,21 +44,27 @@ final class PrimaryHand {
      */
     int pick(float[] sizes, float[] scores, float[] cxs, float[] cys, long now, boolean allowTwo) {
         int n = sizes == null ? 0 : sizes.length;
+        // (v1.0.17) 손이 아예 안 보여도 락을 풀어야 해요: 예전엔 빈 목록이면 여기서 돌아가 락이 남아 있었어요.
+        if (locked && now - lastAt > HOLD_MS) locked = false;
         if (n == 0) return -1;
         if (allowTwo) {                       // 🖐️🖐️ 양손 줌: 락을 잠시 풀어요
             locked = false;
             return 0;
         }
-        if (locked && now - lastAt > HOLD_MS) locked = false;
         int best = -1;
         float bestScore = -1;
         for (int i = 0; i < n; i++) {
             if (sizes[i] < MIN_SIZE) continue;
-            float sc = sizes[i] * (0.55f + 0.45f * Math.max(0f, Math.min(1f, scores[i])));
+            // 🎯 (v1.0.17) 크기(가까움)가 기본, handedness 점수는 12%만 — 주먹(점수 0.5)이 배경 그림자(0.9)에 지지 않게
+            float sc = HandQuality.pickWeight(sizes[i], scores[i]);
             if (locked) {
                 // 락이 걸려 있으면 주 손 근처 후보만 인정 (다른 손·배경 차단)
                 float d = (float) Math.hypot(cxs[i] - sx, cys[i] - sy);
-                if (d > Math.max(0.18f, Math.min(0.45f, size * FAR))) continue;
+                float maxD = Math.max(0.18f, Math.min(0.45f, size * FAR));
+                if (d > maxD) continue;
+                // 🎯 (v1.0.17) 잡고 있던 자리에 가까운 후보를 우선: 옆에 큰 손이 나타나도 커서가 안 건너뛰어요
+                float prox = 1f - Math.min(1f, d / Math.max(1e-4f, maxD));
+                sc *= 0.55f + 0.45f * prox;
             }
             if (sc > bestScore) { bestScore = sc; best = i; }
         }

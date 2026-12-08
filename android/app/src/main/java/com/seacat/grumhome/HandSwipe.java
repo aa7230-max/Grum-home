@@ -340,6 +340,8 @@ public class HandSwipe {
         // (v1.0.16) 새 세션: 정확도 장치를 모두 초기 상태로
         accel.reset(); tiltFix.reset(); coast.reset(); joints.reset(); occlusion.reset();
         glock.clear(); primary.reset(); jog.reset(); zoom2.reset(); zero.reset(); clickMed.reset();
+        // (v1.0.17) 손이 옆으로 서는 구간 동결·추론 크기 고정·시간 기준 평활도 새 세션으로
+        palmTurn.reset(); inferScale.reset(); lastSmoothAt = 0; smoothDt = LandSmooth.DEFAULT_MS;
         lastAccAt = startedAt; lastDetectAt = 0; shakaAt = 0; shakaArmed = true;
         updateScreenMode(startedAt, true);
         workThread = new HandlerThread("grum-hand-work"); workThread.start(); workH = new Handler(workThread.getLooper());
@@ -451,6 +453,7 @@ public class HandSwipe {
     private void armsReset() {
         stableFrames = 0; smReady = false; joints.reset(); occlusion.reset(); coast.reset();
         primary.reset(); glock.clear(); pinch.reset(); aim.reset();
+        palmTurn.reset(); lastSmoothAt = 0;   // 🔄 (v1.0.17) 전환 구간 동결·평활 간격도 처음부터
     }
 
     public synchronized void stop() {
@@ -660,9 +663,10 @@ public class HandSwipe {
         return rotBm;
     }
 
-    /** 🎞 (v1.0.16) 추론용 비트맵: 추론이 느리면(평균 45ms 초과) 절반 해상도로 줄여 30fps를 지켜요 */
+    /** 🎞 (v1.0.17) 추론용 비트맵: 입력 크기는 InferScale 이 세션에 한두 번만 정해요.
+     *  (예전엔 45ms 경계에서 몇 초마다 바뀌어 MediaPipe 추적이 매번 초기화되고 손을 놓쳤어요) */
     private Bitmap inferBitmap(Bitmap bm) {
-        if (inferMs < 45f) return bm;
+        if (!inferScale.half()) return bm;
         int w = Math.max(64, bm.getWidth() / 2), h = Math.max(64, bm.getHeight() / 2);
         if (inferBm == null || inferBm.isRecycled() || inferBm.getWidth() != w || inferBm.getHeight() != h) {
             try { if (inferBm != null) inferBm.recycle(); } catch (Throwable ignored) { }
@@ -685,7 +689,7 @@ public class HandSwipe {
             List<NormalizedLandmark> q = hands.get(i);
             if (q == null || q.size() < 21) continue;
             float s = Math.max(1e-4f, dist(q.get(0), q.get(9)));
-            if (s < PrimaryHand.MIN_SIZE || !plausibleHand(q, s)) continue;
+            if (!HandQuality.sizeOk(s) || !plausibleHand(q, s)) continue;
             sz[k] = s; sc[k] = handedScoreAt(r, i);
             cxs[k] = (q.get(0).x() + q.get(9).x()) * 0.5f;
             cys[k] = (q.get(0).y() + q.get(9).y()) * 0.5f;
@@ -828,6 +832,12 @@ public class HandSwipe {
     /** 🔍 양손 줌 · 공중 조그 스크롤 */
     private final TwoHandZoom zoom2 = new TwoHandZoom();
     private final AirJog jog = new AirJog();
+    // 🔄 (v1.0.17) 손이 옆으로 서는 '전환 구간': 그동안 펴짐·주먹 판정을 얼려요 (⚔️ 소드 월드 edge)
+    private final PalmTurn palmTurn = new PalmTurn();
+    // 🎞 (v1.0.17) 추론 입력 크기는 한 번 정하면 흔들리지 않게 (MediaPipe 추적이 끊기지 않아요)
+    private final InferScale inferScale = new InferScale();
+    private long lastSmoothAt = 0;                  // 마디 평활의 프레임 간격을 재려고 (v1.0.17)
+    private long smoothDt = LandSmooth.DEFAULT_MS;  // 이번 프레임 간격(ms) — fps 가 변해도 반응이 같게
     /** ✋ 내 손 3초 맞춤 */
     private HandCal cal = new HandCal();
     private volatile boolean calibrating = false;
@@ -940,6 +950,12 @@ public class HandSwipe {
         lastDetectAt = t1;
         gpuWatch.ok(t1, t1 - t0);
         inferMs += ((t1 - t0) - inferMs) * 0.20f;         // 🎞 느릴 때는 다음 프레임을 절반 해상도로
+        // 🎞 (v1.0.17) 입력 크기는 한 번 정하면 흔들리지 않게 (예전엔 45ms 경계에서 몇 초마다 바뀌어
+        //   MediaPipe 추적이 매번 초기화됐어요 — 손을 놓치던 큰 원인)
+        if (inferScale.feed(t1 - t0, t1)) {
+            try { cb.onState(inferScale.half() ? inferScale.describe() + " · 느린 기기라 추론만 가볍게 줄였어요"
+                                               : inferScale.describe() + " · 추론을 다시 또렷하게 켰어요"); } catch (Throwable ignored) { }
+        }
         idleCheck(now);                     // ⏱ 10초 조용하면 스스로 꺼요 (손이 보여도 아무 것도 안 하면)
         List<List<NormalizedLandmark>> hands = r.landmarks();
         if (hands == null || hands.isEmpty()) { lostHand(now); return; }
@@ -961,11 +977,15 @@ public class HandSwipe {
         //   (v1.0.13) 이미 잡고 있던 손이면 문턱을 낮춰 이어서 잡아요 — 손을 기울이거나 빨리 움직여 확신이 잠깐 떨어져도
         //   커서·클릭이 끊기지 않게. 모양 검사(plausibleHand)는 그대로라 얼굴·그림자는 계속 걸러져요.
         boolean holding = now - lastHand < HAND_KEEP_MS && stableFrames >= STABLE_FRAMES;
-        if (ghost(r, size, luma, holding, hi) || !plausibleHand(p, size)) { lostHand(now); return; }
+        float handScore = handedScoreAt(r, hi);
+        // 👻 (v1.0.17) '왼손/오른손 확신'을 손 검출 확신처럼 쓰지 않아요(HandQuality). 주먹·손바닥 정면에서는
+        //   그 점수가 0.5 근처로 떨어져 진짜 손이 계속 유령으로 버려졌어요. 이제는 아주 낮은 바닥만 보고,
+        //   얼굴·그림자는 모양 검사(plausibleHand)가 걸러요 (⚔️ 소드 월드와 같은 방식).
+        if (!HandQuality.sizeOk(size) || !HandQuality.accept(handScore, holding, luma) || !plausibleHand(p, size)) { lostHand(now); return; }
         stableFrames = Math.min(60, stableFrames + 1);
         lastHand = now;
         coast.reset();                     // 🔮 손을 다시 잡었어요: 예측은 끝
-        primary.track((p.get(0).x() + p.get(9).x()) * 0.5f, (p.get(0).y() + p.get(9).y()) * 0.5f, size, now);
+        primary.track(palmX(p), palmY(p), size, now);   // 🖐️ (v1.0.17) 손목+네 MCP 평균 중심 (소드 월드)
         boolean ready = stableFrames >= STABLE_FRAMES;   // 진짜 손이 3프레임쯤 연속 보였을 때만 클릭·제스처를 허용해요
         if (autoStart) autoSawHand = true;   // 손을 한 번이라도 봤으면 자동 꺼짐을 하지 않아요
         // 입력창 상태(0.5초에 한 번): 커서가 들어가 있나 / 보낼 글이 있나 / 키보드가 올라와 있나 (✌️ 받아쓰기·✊ 전송·클릭을 가르는 기준)
@@ -993,7 +1013,10 @@ public class HandSwipe {
         // 🤙 마디·손끝 평활 (v1.0.12): 랜드마크 21개를 종류별 세기로 섞어요.
         //   손바닥(0·5·9·13·17)은 손 전체가 움직이므로 가볍게(0.80~0.86), 마디(PIP/DIP)와 손끝(TIP)은
         //   더 묵직하게(0.45~0.55) 섞어 순간 튐·떨림을 줄여요. 판정에 쓰는 pts63 은 이 평활한 값을 써요.
-        smoothLandmarks(p);
+        smoothLandmarks(p, now);
+        // 🔄 (v1.0.17) 손이 옆으로 서는 전환 구간(⚔️ 소드 월드 edge): 21점이 납작하게 뭉개져 손가락이 겹쳐 보여요.
+        //   그동안은 펴짐·주먹 판정을 얼려(직전 자세 유지) 새 제스처가 튀어 나가지 않게 해요.
+        boolean turning = palmTurn.update(pts63);
         // 🤏 엄지-검지(왼쪽 클릭) · 엄지-중지(오른쪽 클릭) 접촉: MediaPipe 21점 3D를 '손바닥 크기'로 나눈 거리로 봐요 (PinchGate).
         //   접촉 직전 프레임들을 조금씩 섞어(이동 평균) 한 프레임 튐에 클릭이 새지 않게 하고,
         //   붙는 문턱과 떼는 문턱을 따로 두어(히스테리시스) 손끝이 떨려도 깜빡이지 않아요.
@@ -1005,8 +1028,8 @@ public class HandSwipe {
 
         // 손가락을 폈는지 접었는지 먼저 봐요: 주먹일 때 엄지가 검지·중지를 스쳐 클릭이 새는 걸 막아요
         // v9: 프레임마다 조금씩 섞어 스무딩하고, 펴짐/접힘 문턱을 다르게 둬요(히스테리시스): 손 각도가 애매해도 깜빡이지 않아요
-        updateFingers(sm63);
-        fistGate.update(sm63);
+        updateFingers(sm63, smoothDt);
+        if (!turning) fistGate.update(sm63, LandSmooth.alpha(0.55f, smoothDt));   // 🤙 (v1.0.17) fps 가 변해도 같은 시간으로 섞어요
         // ✋ (v1.0.16) 내 손 3초 맞춤: 편 손 → 주먹 → 엄지·검지를 재는 동안에는 클릭·제스처를 잠깐 멈춰요
         if (calibrating) {
             calibrateFrame(sm63, di, now);
@@ -1381,7 +1404,7 @@ public class HandSwipe {
         //    새 방향은 옆선 구간을 벗어난 뒤 3프레임(약 0.09초) · 최소 0.11초 이상 유지됐을 때만 인정해요.
         //    한 번 뒤로 가면 손바닥을 다시(0.25초) 보여야 다음 뒤로가기가 장전돼요(중복 방지).
         if (open >= 3 && ready) {
-            boolean right = stableRight(r);
+            boolean right = stableRight(r, hi);
             float conf = palmConf(sm63, size);  // +손바닥 / -손등 (크기 = 확신 · 마디 평활한 값)
             palmMix = Float.isNaN(palmMix) ? conf : palmMix + (conf - palmMix) * PALM_SMOOTH;
             float mag = Math.abs(palmMix);
@@ -1391,7 +1414,7 @@ public class HandSwipe {
                 boolean palm = (palmMix > 0) == right;
                 want = palm ? 1 : 2;
             }
-            if (want == 0) {                     // 손이 옆으로 섰어요: 직전 안정 상태 유지 + 새 방향은 아직 안 믿어요
+            if (want == 0 || turning) {          // 손이 옆으로 섰어요(전환 구간): 직전 안정 상태 유지 + 새 방향은 아직 안 믿어요
                 palmPending = 0; palmWantFrames = 0; palmWant = 0; palmTransitAt = now;
             } else if (want == palmState) {
                 palmPending = 0; palmWantFrames = 0;
@@ -1663,12 +1686,20 @@ public class HandSwipe {
      *  · 깊이(z)는 잡음이 더 크니 20% 더 묵직하게.
      * 판정(펴짐/접힘·접촉·손바닥 방향)은 이 평활한 pts63 으로 보고, 커서는 CursorFilter 가 한 번 더 담아요.
      */
-    private void smoothLandmarks(List<NormalizedLandmark> p) {
+    private void smoothLandmarks(List<NormalizedLandmark> p, long now) {
+        // 🤙 (v1.0.17) 섞는 세기를 **프레임 간격에 맞춰** 키워요(LandSmooth): 30fps 는 지금까지 그대로,
+        //   추론이 느려 15~20fps 로 떨어지면 더 크게 열어 '뒤늦게 따라오는' 지연이 fps 와 무관하게 같아져요.
+        long dt = lastSmoothAt == 0 ? LandSmooth.DEFAULT_MS : now - lastSmoothAt;
+        if (dt < 8) dt = 8;
+        else if (dt > 140) dt = 140;
+        lastSmoothAt = now;
+        smoothDt = dt;
         for (int k = 0; k < 21; k++) {
             NormalizedLandmark q = p.get(k);
             float x = q.x(), y = q.y(), z = q.z();
             if (!smReady) { sm63[k * 3] = x; sm63[k * 3 + 1] = y; sm63[k * 3 + 2] = z; continue; }
-            float a = smoothAlpha(k), az = a * 0.80f;
+            float a = LandSmooth.alphaFor(k, dt);
+            float az = LandSmooth.alphaZ(a);
             float ox = sm63[k * 3], oy = sm63[k * 3 + 1], oz = sm63[k * 3 + 2];
             sm63[k * 3] = ox + (x - ox) * a;
             sm63[k * 3 + 1] = oy + (y - oy) * a;
@@ -1701,8 +1732,10 @@ public class HandSwipe {
         return (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
 
-    /** 손가락 펴짐을 프레임마다 섞어(스무딩) 펴짐/접힘 문턱을 다르게 봐요: 애매한 각도에서 깜빡이지 않게 */
-    private void updateFingers(float[] s) {
+    /** 손가락 펴짐을 프레임마다 섞어(스무딩) 펴짐/접힘 문턱을 다르게 봐요: 애매한 각도에서 깜빡이지 않게
+     *  (v1.0.17) 섞는 세기도 프레임 간격에 맞춰 키워요 — 느린 기기에서 손가락 판정이 뒤늦지 않게 */
+    private void updateFingers(float[] s, long dtMs) {
+        float mix = LandSmooth.alpha(0.62f, dtMs);
         for (int i = 0; i < 4; i++) {
             // 2D 비율 + 3D(z) 비율을 같이 봐요: 손을 기울이거나 뒤집었을 때 원근으로 짧아 보여도
             //   마디 비율이 살아 있어 펴짐/접힘이 덜 흔들려요 (v1.0.6)
@@ -1711,7 +1744,7 @@ public class HandSwipe {
             float tip3 = dist3S(s, FTIPS[i], 0);
             float pip3 = Math.max(1e-4f, dist3S(s, FTIPS[i] - 2, 0));
             float r = (tip2 / pip2) * 0.62f + (tip3 / pip3) * 0.38f;
-            extMix[i] = Float.isNaN(extMix[i]) ? r : extMix[i] + (r - extMix[i]) * 0.62f;   // 마디 평활이 생겨 조금 더 빨리 반응
+            extMix[i] = Float.isNaN(extMix[i]) ? r : extMix[i] + (r - extMix[i]) * mix;   // 마디 평활이 생겨 조금 더 빨리 반응
             float up = i == 3 ? EXT_UP - 0.02f : EXT_UP;        // 새끼는 짧아서 살짝 관대하게
             extOn[i] = extMix[i] > (extOn[i] ? up - EXT_HYST : up);
         }
@@ -1835,25 +1868,18 @@ public class HandSwipe {
         }
     }
 
-    /** 👻 유령 손인가: 손으로 본다는 확신(점수)이 낮거나 손 크기가 비정상이면 손이 아니에요
-     *  (v1.0.13) holding = 방금까지 잡고 있던 손: 그때는 확신 문턱을 낮춰(0.34) 이어서 잡아요. */
+    /** 👻 유령 손인가: 손 크기가 비정상이거나 손 확신(HandQuality 문턱) 아래면 손이 아니에요
+     *  · (v1.0.17) 판정은 {@link HandQuality} 가 해요. 예전엔 이 메서드가 '왼손/오른손 확신 0.62'로
+     *    진짜 손을 버렸는데, 주먹·손바닥 정면에서는 그 점수가 0.5 근처로 떨어져 계속 버려졌어요.
+     *  (v1.0.13) holding = 방금까지 잡고 있던 손: 그때는 확신 문턱을 낮춰 이어서 잡아요. */
     private static boolean ghost(HandLandmarkerResult r, float size, float luma, boolean holding) {
         return ghost(r, size, luma, holding, 0);
     }
 
-    /** 👻 유령 손인가 (주 손 hi 의 확신 점수로) */
+    /** 👻 유령 손인가 (주 손 hi 의 확신 점수로 — v1.0.17: HandQuality 기준) */
     private static boolean ghost(HandLandmarkerResult r, float size, float luma, boolean holding, int hi) {
-        if (size < 0.030f || size > 0.65f) return true;   // 너무 작은(멀리 있는 그림자)·너무 큰(화면 가득) 것 (먼 손도 잡히게 0.038 → 0.030)
-        try {
-            List<List<Category>> h = r.handednesses();
-            if (h != null && hi < h.size() && !h.get(hi).isEmpty()) {
-                Category c = h.get(hi).get(0);
-                float minScore = luma < 95f ? HANDED_MIN_DARK : HANDED_MIN;
-                if (holding) minScore = luma < 95f ? HANDED_KEEP_DARK : HANDED_KEEP;
-                if (c != null && c.score() < minScore) return true;
-            }
-        } catch (Throwable ignored) { }
-        return false;
+        if (!HandQuality.sizeOk(size)) return true;
+        return !HandQuality.accept(handedScoreAt(r, hi), holding, luma);
     }
 
     /** i번째 손의 왼손/오른손 확신 (없으면 0) */
@@ -1931,10 +1957,12 @@ public class HandSwipe {
     }
 
     /** 뒤 카메라면 좌우를 뒤집고, 뒤집는 동안 잠깐 바뀌는 왼손/오른손 판정은 무시해요 (직전 값을 유지)
-     *  v1.0.6: 확신(score)이 낮은 프레임은 '바뀜'으로 세지 않아요 — 손을 뒤집을 때 방향이 통째로 튀지 않게. */
-    private boolean stableRight(HandLandmarkerResult r) {
-        boolean raw = handedRight(r);
-        float conf = handedScore(r);
+     *  v1.0.6: 확신(score)이 낮은 프레임은 '바뀜'으로 세지 않아요 — 손을 뒤집을 때 방향이 통째로 튀지 않게.
+     *  (v1.0.17) hi = 주 손 인덱스: 예전엔 늘 0번 손의 왼손/오른손을 읽어서, 주 손이 1번일 때 다른 손의
+     *    라벨로 손바닥/손등을 판정해 '뒤로 가기'가 엉뚱하게 나가는 일이 있었어요. */
+    private boolean stableRight(HandLandmarkerResult r, int hi) {
+        boolean raw = handedRight(r, hi);
+        float conf = handedScore(r, hi);
         if (!front) raw = !raw;             // 뒤 카메라 영상은 거울이 아니라 좌우가 반대예요
         if (!handRightKnown) { handRightKnown = true; handRight = raw; handRightFrames = 0; return raw; }
         if (raw == handRight) { handRightFrames = 0; }
@@ -1965,19 +1993,25 @@ public class HandSwipe {
     }
 
     /** 왼손/오른손 확신(0~1). 낮으면 뒤집는 중·비스듬한 각도라 방향을 믿지 않아요 */
-    private static float handedScore(HandLandmarkerResult r) {
+    private static float handedScore(HandLandmarkerResult r) { return handedScore(r, 0); }
+
+    /** 주 손(hi) 의 왼손/오른손 확신 (v1.0.17) */
+    private static float handedScore(HandLandmarkerResult r, int hi) {
         try {
             List<List<Category>> h = r.handednesses();
-            if (h == null || h.isEmpty() || h.get(0).isEmpty()) return 0f;
-            Category c = h.get(0).get(0);
+            if (h == null || h.isEmpty() || hi < 0 || hi >= h.size() || h.get(hi).isEmpty()) return 0f;
+            Category c = h.get(hi).get(0);
             return c == null ? 0f : c.score();
         } catch (Throwable e) { return 0f; }
     }
     /** MediaPipe가 본 손이 오른손인가 (거울 영상 기준) */
-    private static boolean handedRight(HandLandmarkerResult r) {        try {
+    private static boolean handedRight(HandLandmarkerResult r) { return handedRight(r, 0); }
+
+    /** 주 손(hi) 이 오른손인가 (v1.0.17) */
+    private static boolean handedRight(HandLandmarkerResult r, int hi) {        try {
             List<List<Category>> h = r.handednesses();
-            if (h == null || h.isEmpty() || h.get(0).isEmpty()) return false;
-            String c = h.get(0).get(0).categoryName();
+            if (h == null || h.isEmpty() || hi < 0 || hi >= h.size() || h.get(hi).isEmpty()) return false;
+            String c = h.get(hi).get(0).categoryName();
             return c != null && c.toLowerCase(java.util.Locale.ROOT).startsWith("right");
         } catch (Throwable e) { return false; }
     }
@@ -1986,6 +2020,21 @@ public class HandSwipe {
     private static boolean extBy(NormalizedLandmark tip, NormalizedLandmark pip, NormalizedLandmark wrist, float k) {
         return dist(tip, wrist) > dist(pip, wrist) * k;
     }
+    /** 🖐️ (v1.0.17) 손바닥 중심 x = 손목(0) + 네 MCP(5·9·13·17)의 평균 — ⚔️ 소드 월드 방식.
+     *  엄지·검지를 오므려도 중심이 그쪽으로 끌려가지 않아 주 손 락·속도가 덜 흔들려요. */
+    private static float palmX(List<NormalizedLandmark> p) {
+        return (p.get(0).x() + p.get(5).x() + p.get(9).x() + p.get(13).x() + p.get(17).x()) / 5f;
+    }
+
+    private static float palmY(List<NormalizedLandmark> p) {
+        return (p.get(0).y() + p.get(5).y() + p.get(9).y() + p.get(13).y() + p.get(17).y()) / 5f;
+    }
+
+    /** 손바닥 중심 (평활한 63칸 배열 — 시험·검산용) */
+    static float palmX(float[] s) { return (s[0] + s[15] + s[27] + s[39] + s[51]) / 5f; }
+
+    static float palmY(float[] s) { return (s[1] + s[16] + s[28] + s[40] + s[52]) / 5f; }
+
     private static float dist3(NormalizedLandmark a, NormalizedLandmark b) { float dx = a.x() - b.x(), dy = a.y() - b.y(), dz = a.z() - b.z(); return (float) Math.sqrt(dx * dx + dy * dy + dz * dz); }
     private static float dist(NormalizedLandmark a, NormalizedLandmark b) { float dx = a.x() - b.x(), dy = a.y() - b.y(); return (float) Math.sqrt(dx * dx + dy * dy); }
 }

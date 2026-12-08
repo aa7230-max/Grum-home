@@ -26,7 +26,7 @@
   try { UP = isNative ? plug('GrumUpdate') : null; } catch (e) { console.error('[구름 홈] GrumUpdate 연결 실패', e); }
 
   /* ── 버전 (설정·업데이트 표시에 써요) ── */
-  const GRUM_VERSION = '1.0.15';
+  const GRUM_VERSION = '1.0.17';   // (v1.0.17) 설정 머리말에 지금 판을 그대로 보여 줘요
 
   /* 🔒 화면 고정(놀이 잠금)
      켜져 있으면 좌우 페이지 넘기기·앱 서랍(아래→위)·쓸어내리기 같은 **모든 화면 전환 손짓**을 잠가요.

@@ -51,10 +51,14 @@ final class FistGate {
     }
 
     /** 이번 프레임 랜드마크(63칸, 평활한 값)로 접힘 상태를 갱신해요 */
-    void update(float[] s) {
+    void update(float[] s) { update(s, 0.55f); }
+
+    /** 🤙 (v1.0.17) 섞는 세기를 프레임 간격에 맞춰 넘길 수 있어요 (LandSmooth.alpha(0.55f, dtMs)) */
+    void update(float[] s, float mix) {
+        float m = mix < 0f ? 0f : (mix > 1f ? 1f : mix);
         for (int i = 0; i < 4; i++) {
             float r = curlOf(s, tipOf(i));
-            curl[i] = Float.isNaN(curl[i]) ? r : curl[i] + (r - curl[i]) * 0.55f;
+            curl[i] = Float.isNaN(curl[i]) ? r : curl[i] + (r - curl[i]) * m;
             fold[i] = curl[i] < (fold[i] ? loose : tight);
         }
     }
