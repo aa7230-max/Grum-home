@@ -47,7 +47,8 @@
 - `test/java/V116Test.java` **103항목** · `test/java/HandFeelTest.java` **122항목** — v1.0.16 손맛·스크롤·가속·기울기·맞춤·조그/줌 회귀.
 - `test/v117_check.py` **16항목** — 폰 412×892·패드 884×730 화면: 블랙홀 잔상 0(flush)·🔒 화면 고정·⚙ 손 맞춤·안내 유지,
   콘솔 오류 0·가로 넘침 0. 스크린샷 `downloads/v117-412.png`·`v117-pad.png`·`v117-settings-412.png`.
-- APK: versionCode **17** · versionName **1.0.17** · 27,927,7xx B · 서명 열쇠 `391c2800…083d10`(v1.0.1~16 과 동일, 덮어 설치 됨).
+- APK: versionCode **17** · versionName **1.0.17** · 27,940,351 B · sha256 `e45da9a0…7e9bd6be` ·
+  서명 열쇠 `391c2800…083d10`(v1.0.1~16 과 동일 → 덮어 설치 됩니다).
 
 ## v1.0.16 (2026-12-08)
 
