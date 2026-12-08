@@ -11,12 +11,12 @@ package com.seacat.grumhome;
  * - 그래서 **하나의 상태**만 활성화되고, 그 상태가 끝난 뒤 0.25초 동안은 다른 제스처가 시작되지
  *   않게 했어요. 이미 진행 중인 동작은 끝까지 유지돼요(끌던 것을 뺏지 않아요).
  *
- * 상태: NONE · DRAG(핀치 끌기) · ZOOM(양손) · JOG(공중 조그) · FIST(주먹 클릭/보내기) · VOICE(🤙·✌️)
+ * 상태: NONE · DRAG(핀치 끌기) · ZOOM(양손) · JOG(공중 조그) · FIST(주먹 클릭/보내기) · VOICE(🤙·✌️) · PINKY(🖕 다음 장)
  *  · 우선순위: 진행 중 > 새 요청. 같은 상태 재요청은 언제나 허용(계속 이어 가기).
  *  · 쿨다운은 '방금 끝난 상태'에만 걸려요: 드래그 직후 주먹은 0.25초 뒤에.
  */
 final class GestureLock {
-    static final int NONE = 0, DRAG = 1, ZOOM = 2, JOG = 3, FIST = 4, VOICE = 5;
+    static final int NONE = 0, DRAG = 1, ZOOM = 2, JOG = 3, FIST = 4, VOICE = 5, PINKY = 6;
     /** 한 제스처가 끝난 뒤 다른 제스처를 막는 시간 */
     static final long COOLDOWN_MS = 250;
 

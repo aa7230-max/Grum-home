@@ -1,21 +1,42 @@
 package com.seacat.grumhome;
 
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
+import android.os.Build;
 
-/** 설치 결과: 확인이 필요하면 확인 창을 띄우고, 새 버전이 깔린 뒤에는 구름펫이 꺼져 있었다면 다시 켜요. */
+/**
+ * 설치 결과: 확인이 필요하면 확인 창을 띄우고, 새 버전이 깔린 뒤에는 손 조작을 다시 켜요.
+ *
+ * ♿ v1.0.18: 덮어 설치하면 안드로이드는 접근성 **설정은 그대로 두고 바인딩만 끊어요**.
+ *   시스템이 곧바로 다시 붙여 주지 않으면 '설정은 켜졌는데 클릭이 전혀 안 되는' 상태가 돼요.
+ *   → 업데이트 직후 ① 손 조작을 켜 두었던 사람에게 "접근성을 한 번 껐다 켜 주세요"를 알림으로 알리고,
+ *     ② 접근성이 실제로 붙어 있을 때만 손 조작을 자동으로 다시 켜요(안 붙었는데 켜면 커서만 돌고 클릭은 안 돼요).
+ */
 public class InstallResultReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
         if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction())) {
+            boolean wanted = false;
             try {
-                if (c.getSharedPreferences("grum_overlay", Context.MODE_PRIVATE).getBoolean("restartAfterUpdate", false)) {
-                    c.getSharedPreferences("grum_overlay", Context.MODE_PRIVATE).edit().putBoolean("restartAfterUpdate", false).apply();
-                    androidx.core.content.ContextCompat.startForegroundService(c, new Intent(c, OverlayService.class));
+                wanted = c.getSharedPreferences("grum_overlay", Context.MODE_PRIVATE).getBoolean("restartAfterUpdate", false);
+                c.getSharedPreferences("grum_overlay", Context.MODE_PRIVATE).edit().putBoolean("restartAfterUpdate", false).apply();
+            } catch (Throwable ignored) { }
+            String acc = GrumAgentService.accState(c);
+            if (AccState.ON.equals(acc)) {
+                if (wanted) {
+                    try { androidx.core.content.ContextCompat.startForegroundService(c, new Intent(c, OverlayService.class).setAction(OverlayService.ACTION_HAND).putExtra("on", true)); }
+                    catch (Throwable e) { /* 백그라운드 시작이 막히면 앱을 열 때 다시 켜요 */ }
                 }
-            } catch (Throwable e) { /* 백그라운드 시작이 막히면 다음에 직접 켜요 */ }
+            } else if (AccState.STALE.equals(acc)) {
+                // 켜져 있다고 적혀 있는데 붙지 않은 상태 — 말없이 두면 '고장'으로 보여요
+                tellStale(c);
+            }
             return;
         }
         int st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -1);
@@ -35,5 +56,28 @@ public class InstallResultReceiver extends BroadcastReceiver {
             else why = "설치하지 못했어요 (" + st + ")";
             try { android.widget.Toast.makeText(c, "구름 홈 설치 실패 · " + why, android.widget.Toast.LENGTH_LONG).show(); } catch (Throwable ignored) { }
         }
+    }
+
+    /** ♿ 업데이트로 접근성 연결만 끊긴 상태: 알림(없으면 토스트)으로 '껐다 켜기'를 안내해요 */
+    private void tellStale(Context c) {
+        final String msg = "업데이트로 접근성 연결이 끊겼어요 — 손으로 누르기를 쓰려면 접근성에서 구름 홈을 한 번 껐다 켜 주세요";
+        try {
+            Intent i = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_IMMUTABLE : 0);
+            PendingIntent pi = PendingIntent.getActivity(c, 0, i, fl);
+            NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null && Build.VERSION.SDK_INT >= 26) {
+                NotificationChannel ch = new NotificationChannel("grum_acc", "접근성 연결", NotificationManager.IMPORTANCE_DEFAULT);
+                nm.createNotificationChannel(ch);
+                Notification n = new Notification.Builder(c, "grum_acc")
+                        .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                        .setContentTitle("♿ 구름 홈 접근성 연결이 끊겼어요")
+                        .setContentText(msg).setStyle(new Notification.BigTextStyle().bigText(msg))
+                        .setAutoCancel(true).setContentIntent(pi).build();
+                nm.notify(4202, n);
+                return;
+            }
+        } catch (Throwable ignored) { }
+        try { android.widget.Toast.makeText(c, "♿ " + msg, android.widget.Toast.LENGTH_LONG).show(); } catch (Throwable ignored) { }
     }
 }

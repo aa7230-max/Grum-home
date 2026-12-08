@@ -25,6 +25,39 @@ public class MainActivity extends BridgeActivity {
     private static final int REQ_NOTIF = 8;
 
     static volatile boolean launcherActive = true;
+    /** ✋ (v1.0.18) 지금 살아 있는 런처 화면 — 손 제스처가 '우리 화면'을 직접 눌러 줄 때(웹 클릭) 써요 */
+    private static volatile MainActivity inst;
+    private static volatile long accNoticeAt = 0;
+
+    /** ✋ 손 탭을 웹에 맡길 수 있나 (런처가 화면에 보이고 다리가 살아 있나) */
+    private boolean alive() {
+        try { return launcherActive && getBridge() != null && getBridge().getWebView() != null; }
+        catch (Throwable e) { return false; }
+    }
+
+    /** ✊ 손 탭 (0~1): 런처 화면이면 웹이 그 자리 요소를 찾아 누르고(자석 포함), 아니면 false */
+    static boolean tapNorm(float x, float y) {
+        MainActivity a = inst;
+        if (a == null || !a.alive()) return false;
+        return a.runJs("window.grumClickAt&&window.grumClickAt(" + x + "," + y + ")");
+    }
+
+    /** 🖕 다음 장: 런처 화면이면 웹이 페이지를 넘기고, 아니면 false (다른 앱은 손 넘기기로) */
+    static boolean flipPage(int dir) {
+        MainActivity a = inst;
+        if (a == null || !a.alive()) return false;
+        return a.runJs("window.grumFlip&&window.grumFlip(" + (dir >= 0 ? 1 : -1) + ")");
+    }
+
+    /** ♿ 누가 켜 놓았는데 연결만 끊긴 상태(덮어 설치 뒤) — 화면에 한 번 알려 주세요 */
+    static void accNoticeSoon() {
+        MainActivity a = inst;
+        if (a == null || !a.alive()) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (accNoticeAt != 0 && now - accNoticeAt < 60000L) return;
+        accNoticeAt = now;
+        a.runJs("window.grumAccStale&&window.grumAccStale()");
+    }
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -34,6 +67,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(GrumUpdatePlugin.class);     // 📲 새 APK 받아 설치
         registerPlugin(GrumVoicePlugin.class);      // 🔊 짧게 읽어 주기 · 🎙 한 번 듣기
         super.onCreate(savedInstanceState);
+        inst = this;
         GrumWidgetPlugin.ensureLayer(this);
         askCalendarOnce();
     }
@@ -75,15 +109,23 @@ public class MainActivity extends BridgeActivity {
         runJs("window.grumGoHome&&window.grumGoHome()");
     }
 
-    private void runJs(String js) {
+    private boolean runJs(String js) {
         try {
-            if (getBridge() == null || getBridge().getWebView() == null) return;
+            if (getBridge() == null || getBridge().getWebView() == null) return false;
             getBridge().getWebView().evaluateJavascript(js, null);
-        } catch (Exception ignored) { }
+            return true;
+        } catch (Exception ignored) { return false; }
     }
 
     @Override public void onStart() { super.onStart(); GrumWidgetPlugin.onAppStart(this); }
-    @Override public void onResume() { super.onResume(); GrumWidgetPlugin.onAppStart(this); }
+    @Override public void onResume() {
+        super.onResume();
+        inst = this; launcherActive = true;
+        GrumWidgetPlugin.onAppStart(this);
+        // ♿ 덮어 설치 뒤 '설정은 켜졌는데 연결이 끊긴' 상태면 한 번 알려 줘요 (말없이 클릭만 안 되면 알 수 없어요)
+        try { if (AccState.STALE.equals(GrumAgentService.accState(this))) accNoticeSoon(); } catch (Throwable ignored) { }
+    }
+    @Override public void onPause() { launcherActive = false; super.onPause(); }
 
     /**
      * 뒤로가기: 앱을 끝내거나 다른 화면으로 넘어가지 않고, 열려 있는 시트·서랍·페이지를 하나씩 닫아요.

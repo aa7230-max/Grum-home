@@ -37,26 +37,106 @@ public class GrumOverlayPlugin extends Plugin {
         JSObject o = new JSObject();
         o.put("accessibility", GrumAgentService.isOn());
         o.put("overlay", Settings.canDrawOverlays(c));
+        // ♿ (v1.0.18) '설정에 켜짐'과 '실제로 붙음'을 구분해서 알려 줘요
+        final String acc = GrumAgentService.accState(c);
+        o.put("acc", acc);
         if (on && !Settings.canDrawOverlays(c)) {
             // '다른 앱 위에 표시' 권한이 없으면 토스트만 띄우지 말고 그 설정 화면을 바로 열어 줘요 (v1.0.6)
             o.put("ok", false); o.put("why", "overlay");
             try { openOverlaySettings(c); } catch (Exception e) { }
             call.resolve(o); return;
         }
-        if (on && !GrumAgentService.isOn()) {
-            o.put("ok", false); o.put("why", "accessibility");
-            try { getActivity().startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); } catch (Exception e) { }
+        if (on && !AccState.ON.equals(acc)) {
+            o.put("ok", false);
+            o.put("why", AccState.STALE.equals(acc) ? "accessibility_stale" : "accessibility");
+            o.put("message", AccState.startRefusal(acc));
+            if (AccState.STALE.equals(acc)) {
+                // ⏳ 덮어 설치 직후에는 시스템이 조금 늦게 다시 붙여 주기도 해요 → 1.5초까지 기다려 보고,
+                //    그래도 안 붙으면(좀비 바인딩) 접근성 설정을 바로 열어 '껐다 켜기'를 안내해요.
+                new Thread(() -> {
+                    boolean bound = GrumAgentService.waitForBind(c, 1500L);
+                    if (bound) {
+                        JSObject ok = new JSObject();
+                        ok.put("ok", true); ok.put("recovered", true); ok.put("acc", AccState.ON);
+                        startHand(c, call, ok);
+                    } else {
+                        openAccessibilitySettings(c);
+                        call.resolve(o);
+                    }
+                }, "grum-acc-wait").start();
+                return;
+            }
+            // 아예 꺼져 있으면 접근성 설정을 바로 열어 드려요 (예전과 같은 흐름)
+            try { openAccessibilitySettings(c); } catch (Exception e) { }
             call.resolve(o); return;
         }
         if (on && ContextCompat.checkSelfPermission(c, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             try { androidx.core.app.ActivityCompat.requestPermissions(getActivity(), new String[]{Manifest.permission.CAMERA}, 9002); } catch (Exception e) { }
             o.put("ok", false); o.put("why", "camera"); call.resolve(o); return;
         }
+        startHand(c, call, o);
+    }
+
+    /** 손 조작 서비스를 실제로 켜요 (권한·접근성이 다 준비된 뒤) */
+    private void startHand(Context c, PluginCall call, JSObject o) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", true));
         try {
             if (on) MainActivity.askNotifForHand(getActivity());   // 카메라 도는 동안 뜨는 알림을 보이게
             ContextCompat.startForegroundService(c, new Intent(c, OverlayService.class).setAction(OverlayService.ACTION_HAND).putExtra("on", on));
             o.put("ok", true); call.resolve(o);
         } catch (Exception e) { call.reject("start failed: " + e.getMessage()); }
+    }
+
+    /** ♿ 접근성 설정 화면으로 — 이 앱 항목이 바로 보이는 상세 화면을 먼저 시도해요 */
+    private void openAccessibilitySettings(Context c) {
+        try {
+            Intent i;
+            if (Build.VERSION.SDK_INT >= 26) {
+                // 이 앱 항목이 바로 보이는 접근성 상세 화면 (없는 기기는 아래에서 기본 화면으로)
+                i = new Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS",
+                        android.net.Uri.parse("package:" + c.getPackageName()));
+            } else {
+                i = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+            }
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            android.app.Activity a = getActivity();
+            if (a != null) { a.startActivity(i); return; }
+            c.startActivity(i);
+        } catch (Throwable e) {
+            try {
+                Intent i2 = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                c.startActivity(i2);
+            } catch (Throwable ignored) { }
+        }
+    }
+
+    /** ♿ 지금 상태를 웹에 알려 줘요 (설정 화면의 안내 줄) */
+    @PluginMethod
+    public void accState(PluginCall call) {
+        JSObject o = new JSObject();
+        String st = GrumAgentService.accState(getContext());
+        o.put("state", st);
+        o.put("enabled", GrumAgentService.settingsEnabled(getContext()));
+        o.put("connected", GrumAgentService.isOn());
+        o.put("message", AccState.message(st));
+        call.resolve(o);
+    }
+
+    /** ♿ 설정 열기 (안내 단추) */
+    @PluginMethod
+    public void accFix(PluginCall call) {
+        openAccessibilitySettings(getContext());
+        JSObject o = new JSObject(); o.put("ok", true); call.resolve(o);
+    }
+
+    /** ✊ 손 탭이 웹에서 아무 요소도 못 찾았을 때: 그제서야 화면에 직접 눌러요 (마지막 그물) */
+    @PluginMethod
+    public void handTapMiss(PluginCall call) {
+        float x = call.getFloat("x", 0.5f), y = call.getFloat("y", 0.5f);
+        String r = GrumAgentService.handTouch("tap", x, y, x, y, 0);
+        JSObject o = new JSObject(); o.put("ok", r == null || r.isEmpty());
+        if (r != null && !r.isEmpty()) o.put("message", r);
+        call.resolve(o);
     }
 
     /** 📲 '다른 앱 위에 표시' 설정 화면을 이 앱으로 바로 열어요 (권한을 켜고 돌아오면 바로 쓸 수 있어요) */
@@ -102,6 +182,9 @@ public class GrumOverlayPlugin extends Plugin {
         o.put("on", OverlayService.handOn());
         o.put("rear", getContext().getSharedPreferences("grum_overlay", Context.MODE_PRIVATE).getBoolean("hand_cam_rear", false));
         o.put("accessibility", GrumAgentService.isOn());
+        String acc = GrumAgentService.accState(getContext());
+        o.put("acc", acc);
+        o.put("accMessage", AccState.message(acc));
         o.put("calibrating", OverlayService.handCalibrating());
         o.put("cal", OverlayService.handCalSummary());
         call.resolve(o);

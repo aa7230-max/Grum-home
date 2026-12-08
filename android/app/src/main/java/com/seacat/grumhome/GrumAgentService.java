@@ -63,6 +63,7 @@ public class GrumAgentService extends AccessibilityService {
     };
 
     private static volatile GrumAgentService live;    // 앱(플러그인)이 "지금 한 번 확인해"라고 두드릴 때 씀
+    private static volatile long connectedAt = 0;     // ♿ (v1.0.18) 마지막으로 시스템이 붙여 준 시각
     private static volatile boolean pokeWanted = false;
 
     // ✋ 손 조작 보호(v10): 주인이 화면을 직접 만지는 동안은 손 카메라 클릭·입력이 끼어들지 않게 잠깐 쉬어요.
@@ -97,6 +98,7 @@ public class GrumAgentService extends AccessibilityService {
     @Override protected void onServiceConnected() {
         super.onServiceConnected();
         live = this;
+        connectedAt = SystemClock.uptimeMillis();   // ♿ 덮어 설치 뒤 재바인딩되면 여기서 새로 찍혀요
         AccessibilityServiceInfo info = getServiceInfo();
         if (info != null) {
             // 화면의 모든 노드를 읽고 ID 로도 찾을 수 있게 해요 (좌표 클릭은 하지 않아요)
@@ -142,6 +144,34 @@ public class GrumAgentService extends AccessibilityService {
     @Override public void onInterrupt() { }
 
     static boolean isOn() { return live != null; }
+
+    /** ♿ (v1.0.18) 시스템 설정에 **켜져 있다고 적혀 있는지** (실제 바인딩과 다를 수 있어요) */
+    static boolean settingsEnabled(Context c) {
+        if (c == null) return false;
+        try {
+            String s = android.provider.Settings.Secure.getString(c.getContentResolver(),
+                    android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (s == null || s.isEmpty()) return false;
+            String me = c.getPackageName();
+            for (String part : s.split(":")) {
+                if (part != null && part.toLowerCase(java.util.Locale.ROOT).contains(me.toLowerCase(java.util.Locale.ROOT)))
+                    return true;
+            }
+            return false;
+        } catch (Throwable e) { return false; }
+    }
+
+    /** ♿ 세 상태: on(붙음) · stale(켜졌는데 안 붙음) · off(꺼짐) — AccState 가 판정해요 */
+    static String accState(Context c) { return AccState.classify(settingsEnabled(c), isOn()); }
+
+    /** ♿ 덮어 설치 뒤 재바인딩을 잠깐 기다려요 (화면을 막지 않게 짧게) */
+    static boolean waitForBind(Context c, long maxMs) {
+        long t0 = SystemClock.uptimeMillis();
+        while (!isOn() && SystemClock.uptimeMillis() - t0 < maxMs) {
+            try { Thread.sleep(60L); } catch (InterruptedException e) { return isOn(); }
+        }
+        return isOn();
+    }
 
     /** ✋ 손 조작이 볼 때: 주인이 방금 화면을 직접 만졌나(ms 안). 그동안은 카메라 제스처 클릭·입력을 멈춰요. */
     static boolean handUserTouched(long ms) {
@@ -394,6 +424,13 @@ public class GrumAgentService extends AccessibilityService {
             return "여기는 넘길 곳을 못 찾았어";
         } catch (Exception e) { return "못 넘겼어: " + e.getMessage(); }
     }
+    /** 🖕 (v1.0.18) 새끼손가락 = 다음 장 — 구름 홈 화면이면 페이지를 직접 넘기고(웹에 맡김),
+     *  다른 앱이면 그 앱의 넘길 수 있는 영역을 넘겨요. */
+    static String handPage(int dir) {
+        if (MainActivity.flipPage(dir)) return "";            // 🪐 구름 홈 화면: 웹이 페이지를 직접 넘겨요
+        return handSwipe(dir > 0 ? "next" : "prev");
+    }
+
     /** ✋ 손 손등 뒤집기 = 뒤로 가기. 접근성 서비스가 켜져 있어야 동작해요. */
     static String performGlobalBack() {
         GrumAgentService s = live;

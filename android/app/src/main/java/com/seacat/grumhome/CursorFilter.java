@@ -21,8 +21,9 @@ package com.seacat.grumhome;
  * v1.0.14: 화면 **아래쪽(독 근처)일수록** 한 단계 더 묵직하게 담아요({@link #setDeep}).
  * - 하단은 매핑 기울기가 카메라 1%당 화면 3.8~4.3%로 커서, 같은 손떨림이 4배로 보여요.
  *   게다가 손이 카메라 아래 가장자리에 걸쳐 랜드마크가 흔들리고 일부가 잘려요.
- * - 그래서 화면 0.62 아래로 내려갈수록 **데드 밴드를 넓히고(0.75% → 1.65%) 붙잡는 문턱을 낮추고
- *   (minCut 1.05 → 0.58) 재출발 문턱을 올려(1.40 → 1.80)** 그 자리에 묵직하게 서요.
+ * - 그래서 화면 0.62 아래로 내려갈수록 **데드 밴드를 넓히고(0.75% → 1.84%) 붙잡는 문턱을 낮추고
+ *   (minCut 1.05 → 0.50) 재출발 문턱을 올려(1.40 → 1.95)** 그 자리에 묵직하게 서요.
+ *   (v1.0.18: 하단 데드 밴드 1.65% → 1.84% · 붙잡기 0.58 → 0.50 — 독에서 손이 바들바들해도 안 흔들리게)
  *   크게 옮길 때의 '따라잡기'(CATCH_CUT)는 그대로라 내려가고 올라오는 건 답답하지 않아요.
  */
 final class CursorFilter {
@@ -41,14 +42,14 @@ final class CursorFilter {
     static final long RELEASE_MS = 100L;
     static final float RELEASE_CUT = 5.0f;
     // 🪜 (v1.0.14) 화면 하단(독 근처)일수록 더 묵직하게 — 하단에서만 점진적으로
-    /** 하단에서 넓히는 데드 밴드 배수 (0.75% → 1.65%) */
-    static final float DEEP_DEAD = 1.20f;
-    /** 하단에서 낮추는 붙잡기 문턱 배수: minCut 1.05 → 0.58 (0.45만큼 깎아요) */
-    static final float DEEP_CUT = 0.45f;
-    /** 하단에서 줄이는 속도 반응(0.25배) — 천천히 조준할 때 더 무겁게 */
-    static final float DEEP_BETA = 0.25f;
-    /** 하단에서 늘리는 재출발 문턱 (1.40 → 1.80) — 손떨림에 잠금이 풀리지 않게 */
-    static final float DEEP_RELEASE = 0.40f;
+    /** 하단에서 넓히는 데드 밴드 배수 (0.75% → 1.84%) */
+    static final float DEEP_DEAD = 1.45f;
+    /** 하단에서 낮추는 붙잡기 문턱 배수: minCut 1.05 → 0.50 (0.55만큼 깎아요) */
+    static final float DEEP_CUT = 0.55f;
+    /** 하단에서 줄이는 속도 반응(0.28배) — 천천히 조준할 때 더 무겁게 */
+    static final float DEEP_BETA = 0.28f;
+    /** 하단에서 늘리는 재출발 문턱 (1.40 → 1.95) — 손떨림에 잠금이 풀리지 않게 */
+    static final float DEEP_RELEASE = 0.55f;
 
     private float minCut;
     private float beta;

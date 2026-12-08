@@ -58,6 +58,9 @@ final class HandMap {
     /** 하단 독이 있는지 확인할 때 쓰는 '바닥' 문턱 (화면 비율) */
     static final float DOCK_TOP = 0.88f;
 
+    /** 🖐️ (v1.0.18) 손바닥은 손끝보다 덜 움직여요(회전 중심) → 화면 끝에 닿도록 조금 더 키워 매핑해요 */
+    static final float PALM_GAIN = 1.14f;
+
     /** 🪜 화면 하단 보강을 시작하는 y — 이 아래로 내려갈수록 커서를 더 무겁게 담고 보정을 얼려요 */
     static final float DEEP_TOP = 0.62f;
 
@@ -114,7 +117,25 @@ final class HandMap {
         return lo + t * (hi - lo);
     }
 
-    /* ───────── 🖐️ 체크포인트 좌표 ───────── */
+    /* ───────── 🖐️ (v1.0.18) 손바닥 기준 좌표 ───────── */
+
+    /** 손바닥 중심 x = 손목(#0) + 네 MCP(#5·#9·#13·#17) 평균 (평활한 63칸 배열) */
+    static float palmX(float[] s) { return (s[0] + s[15] + s[27] + s[39] + s[51]) / 5f; }
+
+    /** 손바닥 중심 y */
+    static float palmY(float[] s) { return (s[1] + s[16] + s[28] + s[40] + s[52]) / 5f; }
+
+    /** 손바닥은 손끝보다 덜 움직여요(회전 중심) → 가운데를 기준으로 조금 펴서 매핑해요 */
+    static float palmInputX(float v) { return 0.5f + (v - 0.5f) * PALM_GAIN; }
+
+    static float palmInputY(float v) { return 0.5f + (v - 0.5f) * PALM_GAIN; }
+
+    /** 손목→중지뿌리(#9) 각도(rad) — 손이 돌아간 기준 (PalmAim 이 기준 각도와 견줘요) */
+    static float roll(float[] s) {
+        return (float) Math.atan2(s[9 * 3 + 1] - s[1], s[9 * 3] - s[0]);
+    }
+
+    /* ───────── 🖐️ 체크포인트 좌표 (v1.0.13~17 엄지 기준 · 기록용) ───────── */
 
     /** 🖐️ 엄지 체크포인트 x (평활한 63칸 배열: 21점 × x,y,z) */
     static float thumbX(float[] s) { return s[4 * 3] * THUMB_TIP_W + s[3 * 3] * THUMB_IP_W; }

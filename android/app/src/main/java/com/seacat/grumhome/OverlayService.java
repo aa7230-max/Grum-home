@@ -179,7 +179,16 @@ public class OverlayService extends Service {
 
     private HandSwipe.Listener handListener() {
         return new HandSwipe.Listener() {
+            @Override public void onPage(int dir) {
+                // 🖕 (v1.0.18) 새끼손가락 = 다음 장. 구름 홈 화면이면 웹이 페이지를 넘기고,
+                //   다른 앱이면 접근성으로 그 앱의 넘길 영역을 넘겨요.
+                h.post(() -> {
+                    String r = GrumAgentService.handPage(dir);
+                    if (r != null && !r.isEmpty()) toast(r);
+                });
+            }
             @Override public void onSwipe(String dir) {
+                // (v1.0.18) 좌우 휘젓기 페이지 넘김은 없앴어요 — 남은 넘기기는 다른 앱의 스크롤뿐이에요.
                 String r = GrumAgentService.handSwipe(dir);
                 if (r != null && !r.isEmpty()) toast(r);
             }
@@ -207,7 +216,7 @@ public class OverlayService extends Service {
             @Override public void onClosed() { h.post(this::allOff); }
             @Override public void onCursor(float x, float y, int st) { h.post(() -> handCursor(x, y, st, false)); }
             @Override public void onCursor(float x, float y, int st, boolean magnet) { h.post(() -> handCursor(x, y, st, magnet)); }
-            @Override public void onTap(float x, float y) { h.post(() -> handTouch("tap", x, y, x, y, 0)); }
+            @Override public void onTap(float x, float y) { h.post(() -> handTap(x, y)); }
             @Override public void onLongPress(float x, float y) { h.post(() -> handTouch("long", x, y, x, y, 0)); }
             @Override public void onDrag(float x0, float y0, float x1, float y1, long ms) { h.post(() -> handTouch("drag", x0, y0, x1, y1, ms)); }
             @Override public void onDragLive(int phase, float x, float y, float vx, float vy) {
@@ -533,6 +542,14 @@ public class OverlayService extends Service {
         if ("tap".equals(kind)) handClickFx();
         String r = GrumAgentService.handTouch(kind, x0, y0, x1, y1, ms);
         if (r != null && !r.isEmpty()) toast(r);
+    }
+
+    /** ✊ 손 탭: 구름 홈 화면이면 **웹이 그 자리 요소를 찾아 직접 눌러요**(자석 포함) — 주입 좌표 오차가 없어요.
+     *  웹이 못 누르면(다른 앱이 앞에 있거나 요소가 없을 때) 예전처럼 접근성 주입으로 눌러요. */
+    private void handTap(float x, float y) {
+        handClickFx();
+        try { if (MainActivity.tapNorm(x, y)) return; } catch (Throwable ignored) { }
+        handTouch("tap", x, y, x, y, 0);
     }
 
     /** 💥 클릭 리플: 커서가 안쪽으로 꾹 눌렸다가 퍼지는 모션을 시작해요 (보이는 위치는 그대로) */

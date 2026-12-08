@@ -26,7 +26,7 @@
   try { UP = isNative ? plug('GrumUpdate') : null; } catch (e) { console.error('[구름 홈] GrumUpdate 연결 실패', e); }
 
   /* ── 버전 (설정·업데이트 표시에 써요) ── */
-  const GRUM_VERSION = '1.0.17';   // (v1.0.17) 설정 머리말에 지금 판을 그대로 보여 줘요
+  const GRUM_VERSION = '1.0.18';   // (v1.0.18) 설정 머리말에 지금 판을 그대로 보여 줘요
 
   /* 🔒 화면 고정(놀이 잠금)
      켜져 있으면 좌우 페이지 넘기기·앱 서랍(아래→위)·쓸어내리기 같은 **모든 화면 전환 손짓**을 잠가요.
@@ -2921,7 +2921,9 @@
       const sideways = Math.abs(dx) > Math.abs(dy) * FLIP_STRAIGHT;
       const dir = dx < 0 ? 1 : -1;
       if (wasX) {
-        if (!didPlay && ((far || dragged || (fast && Math.abs(dx) > 28)) && sideways) || (cancelled && Math.abs(frac) > 0.12)) {
+        // (v1.0.18) '빠르게 조금만' 넘기던 규칙을 없앴어요 — 손이 조금 흔들려도 화면이 휙 넘어갔어요.
+        //   이제 화면 너비의 20%(110px)나 한 장의 34%를 실제로 끌어야 넘어가요.
+        if (!didPlay && (far || dragged) && sideways) {
           flip(dir); return;
         }
         setPage(P.i);
@@ -3682,6 +3684,23 @@
       p0 = null;
     };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', () => { O.drag = false; });
+    /* ✊ (v1.0.18) 손 탭으로 궤도 위 행성을 누를 때 — 웹이 직접 판정해요 (좌표 오차 0) */
+    function orbitTapAt(cx, cy) {
+      try {
+        const r = c.getBoundingClientRect();
+        const x = cx - r.left, y = cy - r.top;
+        if (x < 0 || y < 0 || x > r.width || y > r.height) return false;
+        const hit = orbitHit(x, y);
+        if (!hit && Math.hypot(x - O.cx, y - O.cy) < O.cr + 22) { PHY.petPop(); handToggle(); return true; }
+        if (!hit) return false;
+        try { if (window.Native && Native.haptic) Native.haptic(1); } catch (e) { }
+        if (hit.moon) { launch(hit.a, { x: cx, y: cy }, { icon: true }); return true; }
+        if (satCount(hit.a.pkg)) { openOrbPop(hit.a, cx, cy); return true; }
+        launch(hit.a, { x: cx, y: cy }, { icon: true });
+        return true;
+      } catch (e) { return false; }
+    }
+    window.grumTapOrbit = orbitTapAt;
     c.addEventListener('wheel', e => {
       const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
       O.rot += d * 0.004; e.preventDefault();
@@ -4104,7 +4123,9 @@
       const st = await OV.handState();
       if (st && st.on) { await OV.handSwipe({ on: false }); toast('✋ 손 시뮬레이션을 껐어요'); aurora(1600); return; }
       const r = await OV.handSwipe({ on: true });
-      if (r && r.ok) { toast('✋ 손 시뮬레이션을 켰어요 — 손을 카메라에 비춰 보세요'); aurora(2600); return; }
+      if (r && r.ok) { toast(r.recovered ? '✋ 접근성 연결을 다시 잡았어요 — 손 시뮬레이션을 켰어요' : '✋ 손 시뮬레이션을 켰어요 — 손을 카메라에 비춰 보세요', 2600); aurora(2600); return; }
+      // ♿ (v1.0.18) 덮어 설치 뒤: 설정은 켜졌는데 연결만 끊긴 상태를 따로 안내해요
+      if (r && r.why === 'accessibility_stale') { toast(r.message || '업데이트로 접근성 연결이 잠깐 끊겼어요 — 접근성에서 구름 홈을 껐다 켜 주세요', 5200); return; }
       toast(r && r.why === 'accessibility' ? '접근성에서 “구름이 대신 눌러 주기”를 켜 주세요'
         : r && r.why === 'camera' ? '카메라 권한을 허용하고 다시 눌러 주세요'
           : '“다른 앱 위에 표시”를 허용해 주세요');
@@ -4201,6 +4222,7 @@
         if (st.on) { await OV.handSwipe({ on: false }); return toast('손 제스처를 껐어요'); }
         const r = await OV.handSwipe({ on: true });
         if (r && r.ok) return toast('손 제스처를 켰어요 ✋');
+        if (r && r.why === 'accessibility_stale') return toast(r.message || '업데이트로 접근성 연결이 잠깐 끊겼어요 — 접근성에서 구름 홈을 껐다 켜 주세요', 5200);
         toast(r && r.why === 'accessibility' ? '접근성 설정에서 구름을 켜 주세요' : (r && r.why === 'camera' ? '카메라 권한을 허용해 주세요' : '다른 앱 위에 표시를 허용해 주세요'));
       } catch (e) { toast('손 제스처를 바꾸지 못했어요'); }
     }
@@ -4381,7 +4403,8 @@
     });
     window.addEventListener('wheel', e => {
       if (S.view !== 'home' || DR.on || LOCK.on) return;
-      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { if (Math.abs(e.deltaX) > 30) flip(e.deltaX > 0 ? 1 : -1); return; }
+      // (v1.0.18) 좌우 휠 넘김은 없앴어요 — 손이 조금만 옆으로 흔들려도 페이지가 휙 넘어가던 원인이었어요.
+      //   위로 굴리면 앱 서랍만 열려요 (페이지는 엄지+검지 잡아끌기·🖕 새끼 들기로만).
       if (e.deltaY < -26) showView('drawer');
     }, { passive: true });
     // 홈 버튼처럼 뒤로 가도 홈에 머물러요 (팝업이 열려 있으면 그것부터 닫아요)
@@ -6614,8 +6637,22 @@
   function openSheet() {
     markSegs();
     $('sheet').classList.remove('hidden');
+    try { readAccState(); } catch (e) { }
     if (L && L.homeState) L.homeState().then(r => { S.defaultHome = !!(r && r.default); const d = $('homedesc'); if (d) d.textContent = S.defaultHome ? '지금 구름 홈이 기본 홈 앱이에요 ✓' : '폰의 홈 버튼을 눌렀을 때 구름 홈이 열려요. 설정에서 구름을 골라 주세요.'; }).catch(() => { });
   }
+  /** ♿ 손으로 누르기(접근성) 상태를 설정 화면에 한 줄로 (v1.0.18) */
+  async function readAccState() {
+    const d = $('accdesc'), b = $('accfix');
+    if (!d) return;
+    if (!OV || !OV.accState) { d.textContent = '미리보기(폰 앱에서 확인)'; return; }
+    try {
+      const r = await OV.accState();
+      const st = (r && r.state) || 'off';
+      d.textContent = (st === 'on' ? '✓ ' : st === 'stale' ? '⚠ ' : '· ') + ((r && r.message) || '');
+      if (b) b.classList.toggle('ok', st !== 'on');
+    } catch (e) { d.textContent = '확인하지 못했어요'; }
+  }
+
   /* 📅 그날 일정 시트: 바깥·닫기를 누르면 닫고, '캘린더 앱 열기'는 폰 캘린더로 */
   function bindCalDay() {
     const box = $('calday'); if (!box) return;
@@ -6676,6 +6713,12 @@
       });
       if (OV) read();
     }
+    // ♿ (v1.0.18) 손으로 누르기(접근성) 상태 — '설정은 켜졌는데 연결만 끊긴' 경우를 구분해 안내해요
+    const accDesc = $('accdesc'), accFix = $('accfix');
+    if (accFix) accFix.onclick = async () => {
+      if (!OV || !OV.accFix) return toast('폰 앱에서 설정을 열 수 있어요');
+      try { await OV.accFix(); } catch (e) { toast('설정 화면을 열지 못했어요'); }
+    };
     // ✋ (v1.0.16) 내 손 3초 맞춤 — 편 손 1초 → 주먹 1초 → 엄지·검지 1초
     const cs = $('calseg');
     if (cs) {
@@ -7020,10 +7063,111 @@
     window.GRUM_BOOT_OK = true;
   }
 
+  /* ═══════════ ✊ (v1.0.18) 손 탭을 웹이 직접 눌러요 ═══════════
+     왜 필요한가요: 손 커서가 독 아이콘 위에 와 있어도, 접근성 주입 좌표가 1~2% 어긋나거나
+     화면 맨 아래(시스템 제스처 영역·인셋)에서는 '눌러도 아무 반응이 없었어요'.
+     특히 하단 독(카톡 등)은 아이콘이 작아 조금만 빗나가도 빈 곳을 눌렀어요.
+     → 구름 홈 화면에서는 웹이 그 자리 요소를 직접 찾아 누르고(살짝 빗나가면 가까운 아이콘에 자석처럼),
+       정말 아무 것도 없을 때만 폰에 '직접 눌러 달라'고 해요. 좌표 오차 0. */
+  const TAPMAG = { dock: 26, normal: 16 };        // 아이콘 사각형 바깥 이만큼(px)까지 자석
+
+  function tapVisible(el) {
+    if (!el || !el.getBoundingClientRect) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width < 8 || r.height < 8) return false;
+    if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) return false;
+    const cs = getComputedStyle(el);
+    if (cs.visibility === 'hidden' || cs.display === 'none' || cs.pointerEvents === 'none') return false;
+    let n = el;
+    for (let i = 0; i < 10 && n && n !== document.body; i++, n = n.parentElement) {
+      if (n.classList && (n.classList.contains('hidden') || n.classList.contains('away'))) return false;
+    }
+    return true;
+  }
+
+  function pickClickable(el) {
+    let n = el;
+    for (let i = 0; i < 9 && n && n !== document.body; i++, n = n.parentElement) {
+      if (n.matches && n.matches('button, input, textarea, .app, .pa, .cell, [data-act], .hub, .node'))
+        return (n.disabled || !tapVisible(n)) ? null : n;
+      if (n.id === 'fx' || n.id === 'bg') return null;          // 배경 그림이면 여기 요소 없음
+    }
+    return null;
+  }
+
+  /** 커서 자리에서 가장 가까운 누를 것 (자석) — 독은 반경을 더 넓게 */
+  function nearestTarget(x, y) {
+    let best = null, bestD = 1e9;
+    let list;
+    try { list = document.querySelectorAll('#dock .app, #home .app, .pgrid > .app, #allgrid .app, .psheet .pa, #ring .node, button, [data-act]'); }
+    catch (e) { return null; }
+    for (const el of list) {
+      if (el.disabled || !tapVisible(el)) continue;
+      const r = el.getBoundingClientRect();
+      const inDock = !!el.closest('#dock');
+      const pad = inDock ? TAPMAG.dock : TAPMAG.normal;
+      const dx = Math.max(r.left - x, 0, x - r.right), dy = Math.max(r.top - y, 0, y - r.bottom);
+      const d = Math.hypot(dx, dy);
+      if (d > pad + Math.min(r.width, r.height) * 0.30) continue;
+      if (d < bestD) { bestD = d; best = el; }
+    }
+    return best;
+  }
+
+  function tapMiss(nx, ny) {
+    try { if (OV && OV.handTapMiss) OV.handTapMiss({ x: nx, y: ny }).catch(() => { }); } catch (e) { }
+  }
+
+  /** ✊ 손 탭 (0~1 좌표). 웹이 눌렀으면 true, 폰에 넘겼으면 false */
+  function grumClickAt(nx, ny) {
+    try {
+      const x = Math.max(0, Math.min(innerWidth - 1, nx * innerWidth));
+      const y = Math.max(0, Math.min(innerHeight - 1, ny * innerHeight));
+      if (LOCK.on) {                                        // 🔒 고정 중엔 🔒·⚙ 만
+        const t0 = document.elementFromPoint(x, y);
+        if (!t0 || !t0.closest || !t0.closest('#lockbtn, #setbtn, #sheet')) return true;
+      }
+      const under = document.elementFromPoint(x, y);
+      if (under && under.closest && under.closest('#orbit')) {
+        return window.grumTapOrbit ? window.grumTapOrbit(x, y) : false;   // 🪐 궤도 행성
+      }
+      const target = pickClickable(under) || nearestTarget(x, y);
+      if (!target) { tapMiss(nx, ny); return false; }
+      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') {
+        try { target.focus(); target.click(); } catch (e) { }
+        return true;
+      }
+      try { target.click(); } catch (e) { tapMiss(nx, ny); return false; }
+      return true;
+    } catch (e) { tapMiss(nx, ny); return false; }
+  }
+
+  /** 🖕 다음 장 (웹이 페이지를 넘겼으면 true) */
+  function grumFlip(dir) {
+    try {
+      if (LOCK.on || DR.on || S.view !== 'home') return false;
+      flip(dir >= 0 ? 1 : -1);
+      return true;
+    } catch (e) { return false; }
+  }
+
+  /** ♿ 업데이트 뒤 '설정은 켜졌는데 연결이 끊긴' 상태를 한 번 알려 줘요 */
+  function grumAccStale() {
+    if (window.__grumAccStaleShown) return;
+    window.__grumAccStaleShown = true;
+    toast('♿ 업데이트로 접근성 연결이 끊겼어요 — ⚙ 설정 → 「접근성 설정 열기」에서 구름 홈을 껐다 켜 주세요', 5200);
+  }
+
+  window.grumClickAt = grumClickAt;
+  window.grumFlip = grumFlip;
+  window.grumAccStale = grumAccStale;
+
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
   // 시험·미리보기에서 쓰도록
   window.GrumHome = { S, O, FX, PHY, P, DR, handle, launch, showView, GRUM_VERSION, resolveApp, rankApps, appScore, openRing, closeRing, voice, refreshApps, PET, openPick, closePick, toggleOrb, orbPicks, defaultOrb, drawPet, orbitLayout, SOLAR, ringTint, BELT, nebula, ringRadii, petSize, iconHTML, paintURL, hourWarn, satApps, satCount, toggleSat, ensureSats, openSat, closeSat, openOrbPop, closeOrbPop, autoGroup, folderName, setFolderName, expandNotifications, refreshNotifs,
+    // ✊ (v1.0.18) 손 탭·다음 장을 웹이 직접 처리 (grumClickAt·grumFlip)
+    grumClickAt, grumFlip, nearestTarget, pickClickable,
     // 🔒 화면 고정 · 🏓 우주 아케이드
     LOCK, ARC, lockToggle, arcade: ARC,
     // 🪐 순환 멀티 페이지 · 자유 배치 · 폴더 · 위젯
