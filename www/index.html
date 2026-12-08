@@ -79,6 +79,36 @@
   .chip.mini { padding: 6px 9px; font-size: 12px; gap: 4px; flex: none; }
   .chip.mini .tx { font-size: 12px; }
   .chip.gear { padding: 6px 10px; }
+
+  /* ── 🔒 화면 고정(놀이 잠금) — 왼쪽 끝에 아주 작고 조용하게 ── */
+  #top .lockwrap { display: flex; align-items: center; gap: 6px; margin-right: auto; min-width: 0; }
+  #lockbtn { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 9px;
+    font-size: 12px; line-height: 1; color: rgba(190,214,228,.66);
+    background: rgba(12,28,44,.50); border: 1px solid rgba(120,190,215,.16);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.06);
+    transition: color .16s ease, background .16s ease, box-shadow .16s ease, border-color .16s ease; }
+  #lockbtn.on { color: #ffe3a0; border-color: rgba(255,213,130,.44); background: rgba(48,34,12,.58);
+    box-shadow: 0 0 0 1px rgba(255,213,130,.16), 0 0 14px rgba(255,186,88,.22), inset 0 1px 0 rgba(255,235,190,.14); }
+  /* 🏓 아케이드 점수판 — 아주 작은 반투명 알약 (고정 중에만 살짝 떠요)
+     상단 바 줄에 끼어들지 않게 바 바로 아래 왼쪽에 떠 있어요 (공간을 가리지 않아요) */
+  #arcade { display: none; position: fixed; z-index: 9;
+    top: calc(env(safe-area-inset-top, 0px) + 36px); left: 15px;
+    align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px;
+    font-size: 10.5px; line-height: 1.25; letter-spacing: .1px; color: rgba(206,232,244,.82); white-space: nowrap;
+    background: rgba(7,18,30,.46); border: 1px solid rgba(120,210,230,.16);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); pointer-events: none; }
+  body.lockmode #arcade { display: inline-flex; }
+  #arcade b { font-weight: 650; color: #eaf8ff; font-variant-numeric: tabular-nums; }
+  #arcade .dot { color: rgba(140,180,200,.45); }
+  #arcade #arccombo { color: #ffd98a; font-size: 10px; margin-left: 1px; }
+  /* 🔒 고정 중: 화면 전환 손짓이 통하지 않게 홈 전체가 손에 닿지 않아요 (🔒·⚙ 만 살아 있어요) */
+  body.lockmode #home { pointer-events: none; }
+  body.lockmode #lockbtn, body.lockmode #setbtn { pointer-events: auto; }
+  body.lockmode #dots { opacity: 0; }
+  /* ☄️ 속도 슬라이더 옆 체감 배율 */
+  #sheet .row .sld { display: flex; align-items: center; gap: 7px; flex: none; }
+  #sheet .row .sld b { font-size: 11px; font-weight: 600; color: var(--cy); min-width: 34px; text-align: right;
+    font-variant-numeric: tabular-nums; }
   #clock { font-size: clamp(38px, 12.6vw, 54px); font-weight: 200; letter-spacing: -.02em; line-height: 1;
     text-shadow: 0 0 16px rgba(99,242,226,.42), 0 0 40px rgba(110,168,255,.22); font-variant-numeric: tabular-nums; }
   #clock small { font-size: .36em; font-weight: 400; color: var(--dim); margin-left: 6px; letter-spacing: 0; }
@@ -672,6 +702,10 @@
 <!-- ─────────── 홈 (순환 멀티 페이지) ─────────── -->
 <main id="home" class="view">
   <header id="top">
+    <div class="lockwrap">
+      <button id="lockbtn" aria-label="화면 고정(놀이 잠금)" aria-pressed="false" title="화면 고정 · 우주 아케이드">🔒</button>
+      <div id="arcade" aria-hidden="true"><span class="pl">🏓 <b id="arcping">0</b></span><span class="dot">·</span><span class="pl">🕳️ <b id="archole">0</b></span><b id="arccombo"></b></div>
+    </div>
     <div class="topright">
       <button id="ringbtn" aria-label="커맨드 링">🪐</button>
       <button id="orbedit" aria-label="궤도에 올릴 앱 고르기" title="궤도에 올릴 앱">✎</button>
@@ -763,8 +797,8 @@
       <button id="orbpick">고르기</button></div>
     <div class="row"><div class="grow">별똥별 · 운석<small>손끝을 따라 별똥별이 지나가고, 운석이 소수 정예로 떠다녀요.</small></div>
       <div class="sw on" id="swfx" role="switch" aria-checked="true"></div></div>
-    <div class="row"><div class="grow">☄️ 운석 속도<small>왼쪽은 느긋, 오른쪽은 빠릿. 지금 떠 있는 운석에도 바로 적용돼요.</small></div>
-      <input type="range" id="meteorsld" min="60" max="220" step="10" value="125" aria-label="운석 속도"></div>
+    <div class="row"><div class="grow">☄️ 운석 속도<small>왼쪽은 아주 느긋, 오른쪽은 핑퐁처럼 빠릿 (최대 ×3.5). 지금 떠 있는 운석에도 바로 적용돼요.</small></div>
+      <div class="sld"><input type="range" id="meteorsld" min="50" max="350" step="5" value="125" aria-label="운석 속도"><b id="meteorn">×1.0</b></div></div>
     <div class="row"><div class="grow">🪐 행성 투명도<small>앱을 가리지 않게 은은하게 떠 있어요. 오른쪽일수록 진해져요.</small></div>
       <input type="range" id="planetsld" min="20" max="100" step="5" value="55" aria-label="행성 투명도"></div>
     <div class="row"><div class="grow">👆 클릭 방식<small>✊ 주먹과 👆 엄지·검지(두 번 톡톡) 중 무엇으로 누를지 골라요.</small></div>

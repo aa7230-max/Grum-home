@@ -26,7 +26,12 @@
   try { UP = isNative ? plug('GrumUpdate') : null; } catch (e) { console.error('[구름 홈] GrumUpdate 연결 실패', e); }
 
   /* ── 버전 (설정·업데이트 표시에 써요) ── */
-  const GRUM_VERSION = '1.0.14';
+  const GRUM_VERSION = '1.0.15';
+
+  /* 🔒 화면 고정(놀이 잠금)
+     켜져 있으면 좌우 페이지 넘기기·앱 서랍(아래→위)·쓸어내리기 같은 **모든 화면 전환 손짓**을 잠가요.
+     그동안 우주에서만 놀 수 있고(🏓 핑퐁 · 🕳️ 블랙홀 골인), 🔒 단추와 ⚙ 설정만 눌려요. */
+  const LOCK = { on: false };
 
   const S = {
     apps: [], byPkg: new Map(), use: {}, pin: [], dockPin: [], q: '', cat: '',
@@ -1168,6 +1173,12 @@
       setTimeout(() => { TAPG.t = 0; TAPG.moved = 0; TAPG.ring = false; }, 0);
     }, true);
     addEventListener('click', e => {
+      // 🔒 화면 고정 중엔 🔒 단추·⚙ 설정 시트 밖의 클릭은 통째로 막아요 (아이콘·궤도가 열리지 않게)
+      if (LOCK.on) {
+        const t = e.target;
+        const ok = t && t.closest && (t.closest('#lockbtn') || t.closest('#setbtn') || t.closest('#sheet') || t.closest('#toast'));
+        if (!ok) { e.stopPropagation(); e.preventDefault(); return; }
+      }
       if (tapBlocked()) { e.stopPropagation(); e.preventDefault(); }
     }, true);
   }
@@ -2763,6 +2774,7 @@
       PHY.pinch = null;
     } catch (e) { }
     try { FX.pt = 0; } catch (e) { }
+    try { ARC.touch(false); } catch (e) { }
     try { hearing = false; setMic(false); } catch (e) { }
   }
   /* 손을 뗀 신호가 끝내 안 와도 스스로 풀리는 안전장치 (0.9초마다 확인) */
@@ -2825,6 +2837,7 @@
     const rest = () => { try { pgSnapTo(-P.i * 100); } catch (e) { } };
     stage.addEventListener('pointerdown', e => {
       if (DR.on) return;
+      if (LOCK.on) return;                 // 🔒 화면 고정 중엔 페이지 넘기기를 시작하지 않아요
       if (e.target.closest('input, textarea')) return;
       st = { x: e.clientX, y: e.clientY, t: Date.now(), onCanvas: !!e.target.closest('#orbit'), gen: gestGen };
       axis = ''; vx = 0; lastX = e.clientX; lastT = Date.now();
@@ -2834,6 +2847,7 @@
     }, true);
     window.addEventListener('pointermove', e => {
       if (!st || DR.on) return;
+      if (LOCK.on) { st = null; return; }   // 고정이 켜지면 끌던 것도 그 자리에서 놓아요
       if (st.gen !== gestGen) { st = null; return; }
       const dx = e.clientX - st.x, dy = e.clientY - st.y;
       const sw = swing();
@@ -4302,6 +4316,7 @@
   }
   function showView(v, opt) {
     const home = $('home'), dr = $('drawer');
+    if (v === 'drawer' && LOCK.on) return;    // 🔒 화면 고정 중엔 서랍이 열리지 않아요
     S.view = v;
     if (v === 'home') clearSearchState();
     closeOrbPop();
@@ -4358,13 +4373,14 @@
         grumBack();
         return;
       }
+      if (LOCK.on) return;               // 🔒 화면 고정 중엔 키보드로도 화면이 안 넘어가요
       if (e.key === 'ArrowUp' && S.view === 'home') showView('drawer');
       if (e.key === 'ArrowDown' && S.view === 'drawer') backHome();
       if (e.key === 'ArrowLeft' && S.view === 'home') flip(-1);
       if (e.key === 'ArrowRight' && S.view === 'home') flip(1);
     });
     window.addEventListener('wheel', e => {
-      if (S.view !== 'home' || DR.on) return;
+      if (S.view !== 'home' || DR.on || LOCK.on) return;
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { if (Math.abs(e.deltaX) > 30) flip(e.deltaX > 0 ? 1 : -1); return; }
       if (e.deltaY < -26) showView('drawer');
     }, { passive: true });
@@ -4637,10 +4653,10 @@
       this.resize();
       addEventListener('resize', () => this.resize());
       const opt = { passive: true, capture: true };
-      addEventListener('pointerdown', e => { this.track(e.clientX, e.clientY, true); PHY.down(e); }, opt);
-      addEventListener('pointermove', e => { this.track(e.clientX, e.clientY, false); PHY.move(e); }, opt);
-      addEventListener('pointerup', e => { this.pt = 0; PHY.up(e); }, opt);
-      addEventListener('pointercancel', e => { this.pt = 0; PHY.cancel(e); }, opt);
+      addEventListener('pointerdown', e => { this.track(e.clientX, e.clientY, true); PHY.down(e); try { ARC.touch(true); ARC.aim(e.clientX); } catch (x) { } }, opt);
+      addEventListener('pointermove', e => { this.track(e.clientX, e.clientY, false); PHY.move(e); try { ARC.aim(e.clientX); } catch (x) { } }, opt);
+      addEventListener('pointerup', e => { this.pt = 0; PHY.up(e); try { ARC.touch(false); } catch (x) { } }, opt);
+      addEventListener('pointercancel', e => { this.pt = 0; PHY.cancel(e); try { ARC.touch(false); } catch (x) { } }, opt);
       document.addEventListener('visibilitychange', () => {
         if (document.hidden) this.stop(); else if (this.on) this.start();
       });
@@ -4655,6 +4671,7 @@
       cv.width = Math.round(this.w * this.dpr); cv.height = Math.round(this.h * this.dpr);
       this.g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       this.clampRocks();
+      try { ARC.resize(); } catch (e) { }
     },
     clear() { if (this.g) this.g.clearRect(0, 0, this.w, this.h); },
     stop() { this.running = false; if (this.raf) cancelAnimationFrame(this.raf); this.raf = 0; this.clear(); },
@@ -4669,16 +4686,28 @@
       if (!this.on) { this.rocks.length = 0; this.streaks.length = 0; this.sparks.length = 0; this.flashes.length = 0; this.planets.length = 0; this.stop(); }
       else { this.clear(); this.seed(); this.start(); }
     },
-    /* 차분한 우주 · 소수 정예: 폰 1개, 큰 화면 2개. 크고 또렷하게 떠다녀요 */
-    target() { return this.w * this.h > 620000 ? 2 : 1; },
-    /* ⚙️ 운석 속도 슬라이더: 지금 떠 있는 운석에도 바로 반영해요 */
+    /* 차분한 우주 · 소수 정예: 폰 1개, 큰 화면 2개. 크고 또렷하게 떠다녀요.
+       🔒 놀이 고정 중엔 핑퐁이 되도록 조금 더(폰 2 · 큰 화면 3) 떠 있어요 */
+    target() {
+      if (LOCK.on) return this.w * this.h > 620000 ? 3 : 2;
+      return this.w * this.h > 620000 ? 2 : 1;
+    },
+    /* ⚙️ 운석 속도 슬라이더: 지금 떠 있는 운석에도 바로 반영해요 (체감 배율 그대로 — 올리면 눈에 띄게 빨라져요) */
     setSpeed(v) {
-      const k = Math.max(0.5, Math.min(2.2, Number(v) || 1));
-      const ratio = k / (this.spd || 1);
+      const k = Math.max(0.5, Math.min(3.5, Number(v) || 1));
+      const before = this.spdK();
+      const ratio = Math.max(0.05, this.spdK(k) / (before || 1));
       this.spd = k;
       for (const rk of this.rocks) { rk.vx *= ratio; rk.vy *= ratio; }
+      try { const n = $('meteorn'); if (n) n.textContent = '×' + (k / 1.25).toFixed(1); } catch (e) { }
     },
-    /* ⚙️ 행성 투명도: 0.2(아주 은은) ~ 1(진하게) */
+    /* ☄️ 속도 체감: 슬라이더 1.25(기본)=1 · 3.5(최대)≈12배 — 새로 들어오는 운석의 속도에 써요 */
+    spdK(v) { return Math.pow(Math.max(.3, v == null ? (this.spd || 1) : v) / 1.25, 2.4); },
+    /* 한 프레임에 허용하는 최고 속도: 기본 55px/s, 슬라이더를 올리면 같이 열려요 (놀이 고정 중엔 980) */
+    vmax() {
+      if (LOCK.on) return 980;
+      return 55 * Math.pow(Math.max(.3, this.spd || 1) / 1.25, 1.7);
+    },    /* ⚙️ 행성 투명도: 0.2(아주 은은) ~ 1(진하게) */
     setPlanetAlpha(v) { this.planetAlpha = Math.max(0.15, Math.min(1, Number(v) || 0.55)); },
     /* 💥 화면 흔들림 (초신성) */
     shake(a) { this.shakeAmt = Math.min(1.4, Math.max(this.shakeAmt || 0, a || 0.8)); },
@@ -4696,7 +4725,7 @@
       }
       const tx = this.w / 2 + fxRand(-this.w * .24, this.w * .24);
       const ty = this.h / 2 + fxRand(-this.h * .22, this.h * .22);
-      const d = Math.hypot(tx - x, ty - y) || 1, sp = fxRand(5.5, 10.5) * (this.spd || 1);
+      const d = Math.hypot(tx - x, ty - y) || 1, sp = LOCK.on ? fxRand(150, 250) : fxRand(5.5, 10.5) * this.spdK();
       this.rocks.push({
         x, y, vx: (tx - x) / d * sp, vy: (ty - y) / d * sp, r,
         rot: fxRand(0, 6.28), vr: fxRand(-.06, .06), sp: Math.floor(Math.random() * this.sprites.length),
@@ -4760,7 +4789,7 @@
       this.exploded++;
     },
     /* 운석·손끝이 행성에 닿았을 때: 금이 가고, 한 번 더 맞으면 쪼개지고, 마지막엔 펑! */
-    hitPlanet(pl, x, y, dmg) {
+    hitPlanet(pl, x, y, dmg, byPlayer) {
       if (!pl || pl.dead) return false;
       const now = performance.now();
       if (now - (pl.hitT || 0) < 230) return false;
@@ -4768,6 +4797,7 @@
       pl.cracks.push(this.crackLine());
       for (let i = 0; i < 7; i++) this.spark(x + fxRand(-3, 3), y + fxRand(-3, 3), fxRand(-1, 1), fxRand(-1, 1), 'dust', 70 + Math.random() * 110);
       this.flashes.push({ x, y, t: 0, life: .22, r: pl.r * .7 });
+      try { ARC.dmg(x, y - pl.r * .3, 10, !!byPlayer); } catch (e) { }      // 🔢 타격감 숫자 (아주 작게)
       try { if (window.Native && Native.haptic) Native.haptic(1); } catch (e) { }
       if (pl.hp <= 0) this.explodePlanet(pl);
       else if (pl.hp === 2) this.splitPlanet(pl, 2);   // 반 갈라져 작은 조각이 톡톡
@@ -4834,7 +4864,7 @@
         t = Math.max(0, Math.min(1, t));
         const px = x0 + dx * t, py = y0 + dy * t;
         if (Math.hypot(pl.x - px, pl.y - py) > pl.r + 8) continue;
-        this.hitPlanet(pl, px, py, sp < 70 ? 1 : 1);
+        this.hitPlanet(pl, px, py, sp < 70 ? 1 : 1, true);
       }
       for (const rk of this.rocks) {
         if (rk.dead || now - rk.hitT < 160) continue;
@@ -4850,9 +4880,11 @@
         rk.vx += ux * kick; rk.vy += uy * kick;
         rk.vr += fxRand(-6, 6);
         rk.hitT = now; rk.fade = Math.max(rk.fade, 1);
+        if (LOCK.on) rk.live = now;                    // 🔒 놀이 중 손으로 친 운석
         this.hits++;
         for (let i = 0; i < 7; i++) this.spark(px, py, fxRand(-1, 1), fxRand(-1, 1), 'dust', 60 + Math.random() * 90);
         this.flashes.push({ x: px, y: py, t: 0, life: .22, r: rk.r * 0.9 });
+        try { ARC.dmg(px, py - rk.r, 10, true); } catch (e) { }    // 🔢 손으로 쳤을 때도 타격감 숫자
         try { if (window.Native && Native.haptic) Native.haptic(1); } catch (e) { }
       }
     },
@@ -4899,6 +4931,7 @@
       const t0 = performance.now();
       this.step(dt, now);
       if (PHY) PHY.step(dt);
+      try { ARC.step(dt); } catch (e) { }
       this.draw(now);
       this.cost = this.cost ? this.cost * 0.9 + (performance.now() - t0) * 0.1 : (performance.now() - t0);
       this.raf = requestAnimationFrame(t => this.frame(t));
@@ -4906,8 +4939,9 @@
     step(dt, now) {
       // 운석 수 유지 (터지면 잠시 뒤 새로 들어와요)
       if (this.rocks.length < this.target() && now > this.nextRock) {
-        this.addRock(false); this.nextRock = now + 2600;
+        this.addRock(false); this.nextRock = now + (LOCK.on ? 1300 : 2600);
       }
+      const VMAX = this.vmax();                 // ⚙️ 속도 슬라이더·놀이 고정에 따라 열려요
       // 🪐 가끔 작은 행성이 천천히 떠돌아 들어와요
       if (this.on && !this.planets.length && now > this.nextPlanet) this.addPlanet();
       for (const pl of this.planets) {
@@ -4937,7 +4971,7 @@
         else if (rk.y > this.h - rk.r) { rk.y = this.h - rk.r; rk.vy = -Math.abs(rk.vy) * .93; this.dust(rk); }
         // 천천히 떠도는 최소 속도만 유지하고, 어떤 충돌로 튀어도 최고 속도는 아주 낮게 눌러요
         let sp = Math.hypot(rk.vx, rk.vy);
-        if (sp > ROCK_VMAX) { const k = ROCK_VMAX / sp; rk.vx *= k; rk.vy *= k; sp = ROCK_VMAX; }
+        if (sp > VMAX) { const k = VMAX / sp; rk.vx *= k; rk.vy *= k; sp = VMAX; }
         if (sp < ROCK_VMIN) {
           if (sp < .01) { rk.vx = fxRand(-ROCK_VMIN, ROCK_VMIN); rk.vy = fxRand(-ROCK_VMIN, ROCK_VMIN); }
           else { const k = Math.min(1 + dt * 1.2, ROCK_VMIN / sp); rk.vx *= k; rk.vy *= k; }
@@ -4953,12 +4987,12 @@
           const nx = dx / d, ny = dy / d, push = min - d;
           rk.x += nx * push; rk.y += ny * push;
           const rel = Math.hypot(rk.vx - pl.vx, rk.vy - pl.vy);
-          const kick = Math.min(ROCK_VMAX, Math.max(0.5, rel * 1.1));
+          const kick = Math.min(VMAX, Math.max(0.5, rel * 1.1));
           rk.vx = pl.vx * .5 + nx * kick; rk.vy = pl.vy * .5 + ny * kick;
           rk.hot = 1; rk.hitT = performance.now();
           // 느긋하게 굴러 닿아도 '몇 번' 부딪히면 금이 가요 (같은 운석은 1.1초에 한 번)
           const nowT = performance.now();
-          if (nowT - (rk.dmgT || 0) > 1100) { rk.dmgT = nowT; this.hitPlanet(pl, rk.x, rk.y, 1); }
+          if (nowT - (rk.dmgT || 0) > 1100) { rk.dmgT = nowT; this.hitPlanet(pl, rk.x, rk.y, 1, ARC.live(rk)); }
         }
       }
       // 운석끼리 부딪힘 → 불꽃 폭발
@@ -4969,7 +5003,8 @@
           const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || .01, min = a.r + b.r;
           if (d >= min) continue;
           const rel = Math.hypot(a.vx - b.vx, a.vy - b.vy);
-          if (rel > 24) {
+          // 🔒 놀이 중엔 빠른 운석끼리 부딪혀도 터지지 않고 튕겨요 (핑퐁이 끊기지 않게)
+          if (rel > (LOCK.on ? 460 : 24)) {
             a.dead = b.dead = true;
             this.boom((a.x + b.x) / 2, (a.y + b.y) / 2, Math.max(a.r, b.r));
             break;
@@ -5151,6 +5186,7 @@
         g.beginPath(); g.arc(p.x, p.y, p.size * (0.5 + 0.5 * k), 0, 6.283); g.fill();
       }
       g.globalAlpha = 1;
+      try { ARC.draw(g); } catch (e) { }          // 🏓 패들·표적·🔢 타격 숫자 (맨 위에)
       if (sh > 0.01) g.restore();
     }
   };
@@ -5340,11 +5376,13 @@
         const vy = g.wvy != null && Math.abs(g.wvy) > Math.abs(g.vy) ? g.wvy : g.vy;
         const sp = Math.hypot(vx, vy);
         if (sp > 12) {
-          // 🐢 세게 던져도 아주 느긋하게 떠가요 (최고 ROCK_VMAX)
+          // 🐢 세게 던져도 아주 느긋하게 떠가요 (최고 속도 = FX.vmax() — 🔒 놀이 고정 중엔 빠르게)
           const k = Math.min(1.2, 0.5 + sp / 2400);
-          rk.vx = Math.max(-ROCK_VMAX, Math.min(ROCK_VMAX, vx * k));
-          rk.vy = Math.max(-ROCK_VMAX, Math.min(ROCK_VMAX, vy * k));
+          const cap = FX.vmax();
+          rk.vx = Math.max(-cap, Math.min(cap, vx * k));
+          rk.vy = Math.max(-cap, Math.min(cap, vy * k));
           rk.hot = 1.5;
+          rk.live = performance.now();           // 내가 던진 운석 (🔒 놀이에서 표적·골인 점수)
           this.thrown++;
           try { if (window.Native && Native.haptic) Native.haptic(1); } catch (err) { }
         } else { rk.vx = 0; rk.vy = 0; rk.hot = Math.min(rk.hot || 0, .4); }
@@ -5544,6 +5582,7 @@
           rk.hot = Math.max(rk.hot || 0, .35);
           if (d < h.r * .95) {
             rk.dead = true; h.absorbed++; this.eaten++;
+            try { if (ARC.on) ARC.goal(h, rk); } catch (e) { }   // 🕳️ GOAL! (놀이 고정 중에만 점수)
             // 사건의 지평선 '테두리'에서 불똥이 튀어요 (검은 원 안에 흰 고리가 생기지 않게)
             const ea = Math.atan2(rk.y - h.y, rk.x - h.x);
             for (let i = 0; i < 6; i++) FX.spark(h.x + Math.cos(ea) * h.r * .96, h.y + Math.sin(ea) * h.r * .72,
@@ -6038,6 +6077,350 @@
     }
   };
 
+  /* ═══════════ 🔒 화면 고정 · 🏓 우주 아케이드 ═══════════
+     고정(놀이 잠금)을 켜면 런처의 화면 전환 손짓(좌우 넘김·서랍·쓸어내리기)이 모두 잠기고,
+     우주에서만 놀 수 있어요. 화면 고정은 lockToggle 이, 놀이 준비는 여기 ARC 가 맡아요.
+     · 🏓 운석 핑퐁: 화면 아래 네온 패들이 손가락(또는 손 커서)을 묵직하게 따라와요.
+        내려오는 운석을 받아치면 위로 날아가고, 위쪽에 떠 있는 소행성 표적을 깨면 점수·콤보·파티클!
+     · 🕳️ 블랙홀 포켓볼: 원을 그려 만든 블랙홀(또는 저절로 뜬 골대)에 운석을 튕겨 넣으면 GOAL!
+     · 🔢 타격 숫자: 패들·손·행성·골인마다 아주 작은 +점수 숫자와 가는 충격 링이 떠올라요.
+     가벼움: 표적 3~5개 + 숫자 몇 개만 그려요(프레임 비용 0.1ms 아래) — 고정을 끄면 하나도 안 그려요. */
+  const ARC = {
+    on: false, ping: 0, hole: 0, combo: 0, comboT: 0, best: 0,
+    hits: 0, goals: 0, breaks: 0, wave: 0, goalNext: 0, nextWave: 0, forced: false,
+    pad: { x: 0, tx: 0, vx: 0, w: 104, y: 0, glow: 0 },
+    targets: [], pops: [], rings: [],
+
+    /* ── 🔒 켜기 / 끄기 ── */
+    toggle(on) {
+      on = !!on;
+      if (on === this.on) return;
+      this.on = on;
+      this.combo = 0; this.comboT = 0;
+      this.pops.length = 0; this.rings.length = 0;
+      this.goalNext = 0; this.nextWave = 0;
+      if (on) {
+        // 별똥별·운석을 꺼 두었어도 놀이를 하려면 우주가 돌아야 해요 (끄면 원래대로)
+        if (!FX.running) { this.forced = true; FX.on = true; FX.clear(); FX.seed(); FX.start(); }
+        this.resize();
+        this.pad.x = this.pad.tx = FX.w / 2; this.pad.vx = 0; this.pad.glow = 0;
+        this.spawnTargets();
+        for (const rk of FX.rocks) this.launch(rk);
+        this.goalNext = performance.now() + 1500;
+      } else {
+        this.targets.length = 0;
+        // 다시 차분한 우주로: 운석 속도를 조용한 상한 안으로 되돌려요
+        const cap = FX.vmax();
+        for (const rk of FX.rocks) {
+          const sp = Math.hypot(rk.vx, rk.vy) || 1;
+          if (sp > cap) { rk.vx = rk.vx / sp * cap; rk.vy = rk.vy / sp * cap; }
+          rk.hot = 0;
+        }
+        try { PHY.holes = PHY.holes.filter(h => !h.goal); } catch (e) { }
+        if (this.forced) { this.forced = false; FX.on = S.fxOn !== false; if (!FX.on) FX.setEnabled(false); }
+      }
+      this.paint();
+    },
+    resize() {
+      const w = FX.w || window.innerWidth || 412, h = FX.h || window.innerHeight || 892;
+      this.pad.w = Math.min(w * 0.48, w >= 600 ? 150 : 112);
+      // 독(고정 바)을 가리지 않게 그 바로 위에 떠 있어요 — 독의 진짜 윗자리를 재서
+      let baseTop = h - 96;
+      try { const r = $('dock').getBoundingClientRect(); if (r.height > 20) baseTop = r.top; } catch (e) { }
+      this.pad.y = Math.max(h * 0.60, baseTop - Math.max(22, Math.min(34, h * 0.035)));
+      const half = this.pad.w / 2;
+      if (!this.pad.x) this.pad.x = w / 2;
+      this.pad.x = Math.max(half, Math.min(w - half, this.pad.x));
+      this.pad.tx = Math.max(half, Math.min(w - half, this.pad.tx || w / 2));
+      for (const tg of this.targets) { tg.x = Math.max(tg.r + 6, Math.min(w - tg.r - 6, tg.x)); }
+    },
+    /* ── 🏓 패들: 손가락·손 커서의 x 를 따라가요 ── */
+    aim(x) { if (this.on && isFinite(x)) { this.pad.tx = x; this.pad.last = performance.now(); } },
+    /* 손을 대고 있을 때(또는 조금 전까지 움직였을 때)만 패들이 운석을 받아쳐요 —
+       가만히 두면 패들은 쉬고, 게임이 저절로 돌아가지 않아요. */
+    touch(down) {
+      if (!this.on) return;
+      this.pad.down = !!down;
+      if (down) { this.pad.last = performance.now(); }
+    },
+    active() { return !!(this.pad.down || (performance.now() - (this.pad.last || 0) < 3000)); },
+    /* ── 🔢 타격 숫자 (놀이 중에는 내가 친 것만 숫자+점수) ── */
+    dmg(x, y, n, scored) {
+      if (this.on) { if (scored) this.addPts('ping', n, x, y); return; }   // 저절로 떠다니다 부딪힌 건 점수가 아니에요
+      this.pop(x, y, '+' + n);
+    },
+    pop(x, y, txt, col, size) {
+      if (this.pops.length >= 16) this.pops.shift();
+      this.pops.push({ x, y, txt, col: col || 'rgba(226,250,255,', size: size || 10.5, t: 0, life: .95,
+        vx: fxRand(-7, 7), vy: fxRand(-30, -18) });
+    },
+    ring(x, y, col, r) {
+      if (this.rings.length >= 12) this.rings.shift();
+      this.rings.push({ x, y, col: col || 'rgba(150,244,240,', r: r || 26, t: 0, life: .44 });
+    },
+    addPts(kind, base, x, y, goal) {
+      const now = performance.now();
+      this.combo = (now - this.comboT < 3000) ? this.combo + 1 : 1;
+      this.comboT = now;
+      if (this.combo > (this.best || 0)) this.best = this.combo;
+      const mult = Math.min(5, this.combo);
+      const pts = Math.round(base * (1 + (mult - 1) * 0.2) / 5) * 5;   // 5점 단위로 깔끔하게
+      if (kind === 'hole') this.hole += pts; else this.ping += pts;
+      this.pop(x, y, (goal ? 'GOAL +' : '+') + pts, goal || mult >= 3 ? 'rgba(255,228,160,' : 'rgba(226,250,255,', goal ? 11 : 10.5);
+      if (this.combo >= 2) this.pop(x, y - 15, '×' + mult, 'rgba(255,214,138,', 9);
+      this.ring(x, y, goal ? 'rgba(255,226,170,' : 'rgba(150,244,240,', goal ? 40 : 24);
+      this.paint();
+    },
+    paint() {
+      const a = $('arcping'), b = $('archole'), c = $('arccombo');
+      if (a) a.textContent = this.ping;
+      if (b) b.textContent = this.hole;
+      if (c) c.textContent = this.combo >= 2 ? '×' + Math.min(5, this.combo) : '';
+    },
+    /* ── 🎯 위쪽 표적 (소행성 한 줄) ── */
+    spawnTargets() {
+      const w = FX.w || window.innerWidth || 412, h = FX.h || window.innerHeight || 892;
+      const n = w >= 600 ? 5 : 3;
+      this.wave = (this.wave || 0) + 1;
+      this.targets = [];
+      const top = h * 0.125, bandH = h * 0.075;
+      for (let i = 0; i < n; i++) {
+        const r = 12.5 * (w >= 600 ? 1.15 : 1) * fxRand(.92, 1.12);
+        this.targets.push({
+          x: w * (0.13 + 0.74 * (i + 0.5) / n) + fxRand(-9, 9),
+          y: top + fxRand(0, bandH), r, hp: 2, maxHp: 2, tone: i % 3,
+          vx: fxRand(-9, 9), vy: fxRand(-7, 7), rot: fxRand(0, 6.28), vr: fxRand(-.5, .5),
+          top, bandH, shake: 0, hot: 0, hitT: 0, dead: false
+        });
+      }
+      this.nextWave = 0;
+    },
+    hitTarget(tg, x, y) {
+      if (!tg || tg.dead) return;
+      const now = performance.now();
+      if (now - (tg.hitT || 0) < 120) return;
+      tg.hitT = now; tg.hp -= 1; tg.shake = 1; tg.hot = 1;
+      if (tg.hp > 0) {
+        this.addPts('ping', 25, x, y);
+        FX.flashes.push({ x, y, t: 0, life: .2, r: tg.r * .8 });
+        for (let i = 0; i < 6; i++) FX.spark(x, y, fxRand(-1, 1), fxRand(-1, 1), 'dust', fxRand(50, 110));
+        try { if (window.Native && Native.haptic) Native.haptic(1); } catch (e) { }
+      } else {
+        tg.dead = true; this.breaks++;
+        this.addPts('ping', 60, x, y);
+        FX.boom(tg.x, tg.y, tg.r * .9);
+        this.ring(tg.x, tg.y, 'rgba(255,226,150,', tg.r * 1.8);
+        try { if (window.Native && Native.haptic) Native.haptic(2); } catch (e) { }
+      }
+    },
+    /* ── 🕳️ 블랙홀 골인 (내가 친 운석만 골인으로 쳐요) ── */
+    goal(h, rk) {
+      const x = (rk && rk.x) || (h && h.x) || 0, y = (rk && rk.y) || (h && h.y) || 0;
+      if (!this.live(rk)) return;
+      this.goals++;
+      this.addPts('hole', 50, x, y - 26, true);
+      this.ring(x, y, 'rgba(150,244,240,', 48);
+      try { if (window.Native && Native.haptic) Native.haptic(2); } catch (e) { }
+      try { aurora(1400); } catch (e) { }
+    },
+    /* 지난 9초 안에 내가 패들·손·새총으로 건드린 운석만 점수가 돼요 (저절로 떠다니다 맞는 건 점수 없음) */
+    live(rk) {
+      if (!rk || !rk.live) return false;
+      return (performance.now() - rk.live) < 9000;
+    },
+    /* 운석을 놀이 속도로 (위쪽으로) ── */
+    launch(rk) {
+      if (!rk || rk.dead) return;
+      const a = fxRand(-2.35, -0.80), s = fxRand(150, 235);
+      rk.vx = Math.cos(a) * s; rk.vy = Math.sin(a) * s;
+      rk.hot = Math.max(rk.hot || 0, .55);
+    },
+
+    /* ── 매 프레임 ── */
+    step(dt) {
+      const now = performance.now();
+      // 🔢 숫자 · 영향 링은 고정이 꺼져 있어도(행성 타격 등) 스르르 사라져요
+      if (this.pops.length) {
+        for (const p of this.pops) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy *= (1 - Math.min(.9, dt * 1.8)); }
+        this.pops = this.pops.filter(p => p.t < p.life);
+      }
+      if (this.rings.length) {
+        for (const r of this.rings) r.t += dt;
+        this.rings = this.rings.filter(r => r.t < r.life);
+      }
+      if (this.pad.glow > 0) this.pad.glow = Math.max(0, this.pad.glow - dt * 2.6);
+      if (this.combo && now - this.comboT > 3600) { this.combo = 0; this.paint(); }
+      if (!this.on) return;
+
+      const w = FX.w, h = FX.h, p = this.pad;
+      // 🏓 패들이 손을 묵직하게 따라와요
+      const dx = p.tx - p.x;
+      p.vx = dx * 15;
+      p.x += dx * Math.min(1, dt * 16);
+      p.x = Math.max(p.w / 2, Math.min(w - p.w / 2, p.x));
+      const live = this.active();
+
+      // 운석은 늘 놀이 속도로 (너무 느리면 굴러오게)
+      for (const rk of FX.rocks) {
+        if (rk.dead || (PHY.grab && PHY.grab.rk === rk)) continue;
+        const sp = Math.hypot(rk.vx, rk.vy);
+        if (sp < 120) { const k = Math.min(120 / Math.max(1, sp), 1 + dt * 8); rk.vx *= k; rk.vy *= k; }
+      }
+      if (FX.rocks.length < (w >= 600 ? 3 : 2) && now > (FX.nextRock || 0)) {
+        FX.addRock(false); FX.nextRock = now + 900;
+      }
+
+      // 🏓 내려오는 운석을 받아쳐 위로 (맞힌 자리만큼 방향이 갈라져요)
+      const half = p.w / 2;
+      for (const rk of (live ? FX.rocks : [])) {
+        if (rk.dead || (PHY.grab && PHY.grab.rk === rk)) continue;
+        if (rk.vy <= 0) continue;
+        if (Math.abs(rk.x - p.x) > half + rk.r * .9) continue;
+        if (rk.y + rk.r < p.y - 12 || rk.y - rk.r > p.y + 28) continue;
+        const off = Math.max(-1, Math.min(1, (rk.x - p.x) / half));
+        const sp = Math.max(210, Math.min(620, Math.hypot(rk.vx, rk.vy)));
+        rk.y = p.y - rk.r - 2;
+        rk.vy = -sp * (0.90 + 0.12 * Math.abs(off));
+        rk.vx = off * sp * 1.15 + p.vx * 0.10;
+        rk.hot = 1.5; rk.hitT = now;
+        rk.live = now;                             // 내가 친 운석 (이제 표적·골인이 점수가 돼요)
+        p.glow = 1;
+        this.hits++;
+        this.addPts('ping', 10, rk.x, p.y - 16);
+        try { if (window.Native && Native.haptic) Native.haptic(1); } catch (e) { }
+      }
+
+      // 🎯 표적: 운석이 세게 부딪히면 금·점수, 다 맞으면 펑
+      for (const tg of this.targets) {
+        if (tg.dead) continue;
+        if (tg.shake > 0) tg.shake = Math.max(0, tg.shake - dt * 3);
+        if (tg.hot > 0) tg.hot = Math.max(0, tg.hot - dt * 1.5);
+        tg.x += tg.vx * dt; tg.y += tg.vy * dt; tg.rot += tg.vr * dt;
+        const m = tg.r + 6;
+        if (tg.x < m) { tg.x = m; tg.vx = Math.abs(tg.vx); }
+        else if (tg.x > w - m) { tg.x = w - m; tg.vx = -Math.abs(tg.vx); }
+        if (tg.y < tg.top) { tg.y = tg.top; tg.vy = Math.abs(tg.vy); }
+        else if (tg.y > tg.top + tg.bandH) { tg.y = tg.top + tg.bandH; tg.vy = -Math.abs(tg.vy); }
+        for (const rk of FX.rocks) {
+          if (rk.dead || (PHY.grab && PHY.grab.rk === rk)) continue;
+          const d = Math.hypot(rk.x - tg.x, rk.y - tg.y);
+          if (d > tg.r + rk.r * .92) continue;
+          const v = Math.hypot(rk.vx, rk.vy);
+          if (v < 60) continue;                     // 살살 떠다니는 운석은 표적을 깨지 않아요
+          const nx = (rk.x - tg.x) / (d || 1), ny = (rk.y - tg.y) / (d || 1);
+          rk.x = tg.x + nx * (tg.r + rk.r); rk.y = tg.y + ny * (tg.r + rk.r);
+          rk.vx = nx * v * .9; rk.vy = ny * v * .9; rk.hot = 1;
+          if (this.live(rk)) this.hitTarget(tg, rk.x, rk.y);   // 내가 친 운석만 표적을 깨요
+          else for (let i = 0; i < 3; i++) FX.spark(rk.x, rk.y, fxRand(-1, 1), fxRand(-1, 1), 'dust', 40);
+        }
+      }
+      if (this.targets.length && this.targets.every(t => t.dead)) {
+        if (!this.nextWave) this.nextWave = now + 2400;
+        else if (now >= this.nextWave) this.spawnTargets();
+      }
+
+      // 🕳️ 골대: 블랙홀이 하나도 없으면 저절로 하나 떠 있어요 (튕겨 넣으면 GOAL!)
+      if (!PHY.holes.length) {
+        if (!this.goalNext) this.goalNext = now + 1500;
+        else if (now >= this.goalNext) {
+          const gh = PHY.hole(w * fxRand(.30, .70), h * fxRand(.34, .58), w >= 600 ? 34 : 30);
+          gh.goal = true; gh.life = 15; gh.grow = .12;
+          this.goalNext = now + 13000;
+        }
+      } else this.goalNext = now + 1400;
+    },
+
+    /* ── 그리기 (FX 캔버스 맨 위) ── */
+    draw(g) {
+      if (this.on) {
+        // 🎯 표적
+        for (const tg of this.targets) {
+          if (tg.dead) continue;
+          const sp = FX.planetSprites[tg.tone % FX.planetSprites.length];
+          const j = (tg.shake || 0) * 2.2;
+          const sx = tg.x + (j ? fxRand(-j, j) : 0), sy = tg.y + (j ? fxRand(-j, j) : 0);
+          g.save();
+          g.globalCompositeOperation = 'lighter';
+          g.strokeStyle = 'rgba(150,244,240,' + (0.20 + 0.55 * (tg.hot || 0)) + ')';
+          g.lineWidth = 1.2;
+          g.beginPath(); g.arc(sx, sy, tg.r + 5.5, 0, 6.283); g.stroke();
+          g.globalCompositeOperation = 'source-over';
+          g.globalAlpha = .94;
+          if (sp) { const d = tg.r * 2.3; g.drawImage(sp, sx - d / 2, sy - d / 2, d, d); }
+          g.restore();
+        }
+        // 🏓 네온 패들 (손을 대면 밝게, 쉬고 있으면 아주 은은하게)
+        const p = this.pad, half = p.w / 2, y = p.y;
+        const a = this.active() ? .55 + .40 * p.glow : .14 + .10 * p.glow;
+        g.save();
+        g.globalCompositeOperation = 'lighter';
+        g.lineCap = 'round';
+        g.strokeStyle = 'rgba(120,238,235,' + (a * .30) + ')';
+        g.lineWidth = 9;
+        g.beginPath(); g.moveTo(p.x - half * .92, y); g.lineTo(p.x + half * .92, y); g.stroke();
+        g.strokeStyle = 'rgba(214,255,252,' + a + ')';
+        g.lineWidth = 2.6;
+        g.beginPath(); g.moveTo(p.x - half, y); g.lineTo(p.x + half, y); g.stroke();
+        g.fillStyle = 'rgba(255,255,250,' + (a * .85) + ')';
+        g.beginPath(); g.arc(p.x - half, y, 2.1, 0, 6.283); g.fill();
+        g.beginPath(); g.arc(p.x + half, y, 2.1, 0, 6.283); g.fill();
+        g.restore();
+      }
+      // 💫 가는 충격 링
+      if (this.rings.length) {
+        g.save(); g.globalCompositeOperation = 'lighter';
+        for (const r of this.rings) {
+          const k = r.t / r.life, e = 1 - Math.pow(1 - k, 2);
+          g.strokeStyle = r.col + ((1 - k) * .85) + ')';
+          g.lineWidth = 2.4 * (1 - k) + .4;
+          g.beginPath(); g.arc(r.x, r.y, r.r * (.45 + e * 1.5), 0, 6.283); g.stroke();
+        }
+        g.restore();
+      }
+      // 🔢 아주 작은 타격 숫자
+      if (this.pops.length) {
+        g.save();
+        g.textAlign = 'center'; g.textBaseline = 'middle';
+        for (const p of this.pops) {
+          const k = p.t / p.life;
+          const a = k < .12 ? k / .12 : Math.pow(1 - (k - .12) / .88, 1.5);
+          g.font = '600 ' + p.size + 'px "Pretendard", -apple-system, "Noto Sans KR", system-ui, sans-serif';
+          g.fillStyle = 'rgba(2,10,18,' + (a * .55) + ')';
+          g.fillText(p.txt, p.x + 1, p.y + 1);       // 그림자 한 번 (우주 배경에서도 읽히게)
+          g.fillStyle = p.col + (a * .95) + ')';
+          g.fillText(p.txt, p.x, p.y);
+        }
+        g.restore();
+      }
+    }
+  };
+
+  /* ── 🔒 화면 고정 켜기/끄기 ──
+     잠그는 순간 끌고 있던 페이지·올라오던 서랍을 그 자리에서 정리해서, 잠근 뒤에 화면이 넘어가는 일이 없어요. */
+  function lockToggle(on) {
+    on = !!on;
+    LOCK.on = on;
+    document.body.classList.toggle('lockmode', on);
+    const b = $('lockbtn');
+    if (b) {
+      b.textContent = on ? '🔓' : '🔒';
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.setAttribute('aria-label', on ? '화면 고정 풀기' : '화면 고정(놀이 잠금)');
+    }
+    P.track = false;
+    try { pgSnapTo(-P.i * 100); } catch (e) { }
+    try { if (DRW.peeking) { DRW.peeking = false; drwClose(); } } catch (e) { }
+    try { if (S.view === 'drawer') showView('home'); } catch (e) { }
+    try { ARC.toggle(on); } catch (e) { console.error('[구름 홈] 아케이드', e); }
+    try { if (window.Native && Native.haptic) Native.haptic(1); } catch (e) { }
+    try { toast(on ? '🔒 화면 고정 — 아래를 좌우로 밀어 운석을 받아쳐요' : '🔓 화면 고정 풀었어요'); } catch (e) { }
+  }
+  function bindLock() {
+    const b = $('lockbtn'); if (!b) return;
+    b.onclick = () => lockToggle(!LOCK.on);
+  }
+
   /* ── 은하수 성운 ─────────────────────────────────────────────────
      깊은 우주 느낌: 대각선으로 비스듬히 흐르는 청회색·호박빛 먼지 띠와
      미세 별빛을 한 번만 그려 두고, 크기가 바뀔 때만 다시 그려요(매 프레임 비용 0). */
@@ -6364,7 +6747,7 @@
     };
     S.opt = store.get(K.opt, { time24: true, spin: true, fx: true });
     S.time24 = S.opt.time24 !== false; S.spin = S.opt.spin !== false; S.fxOn = S.opt.fx !== false;
-    S.meteorSpd = Math.max(0.6, Math.min(2.2, Number(S.opt.meteor) || 1.25));
+    S.meteorSpd = Math.max(0.5, Math.min(3.5, Number(S.opt.meteor) || 1.25));
     S.planetAlpha = Math.max(0.2, Math.min(1, Number(S.opt.planetAlpha) || 0.55));
     S.clickMode = [0, 1, 2].includes(S.opt.click) ? S.opt.click : 0;
     FX.setSpeed(S.meteorSpd); FX.setPlanetAlpha(S.planetAlpha);
@@ -6380,7 +6763,7 @@
     if (ms) {
       ms.value = String(Math.round(S.meteorSpd * 100));
       ms.oninput = () => {
-        S.meteorSpd = Math.max(0.6, Math.min(2.2, (+ms.value || 125) / 100));
+        S.meteorSpd = Math.max(0.5, Math.min(3.5, (+ms.value || 125) / 100));
         FX.setSpeed(S.meteorSpd); sync();
       };
     }
@@ -6517,6 +6900,7 @@
     // 1) 화면 조작 연결 — 하나가 실패해도 나머지는 그대로 붙어요
     await step('bindRing', bindRing);
     await step('bindSheet', bindSheet);
+    await step('bindLock', bindLock);
     await step('bindCalDay', bindCalDay);
     await step('bindSearch', bindSearch);
     await step('bindNav', bindNav);
@@ -6608,6 +6992,8 @@
   else boot();
   // 시험·미리보기에서 쓰도록
   window.GrumHome = { S, O, FX, PHY, P, DR, handle, launch, showView, GRUM_VERSION, resolveApp, rankApps, appScore, openRing, closeRing, voice, refreshApps, PET, openPick, closePick, toggleOrb, orbPicks, defaultOrb, drawPet, orbitLayout, SOLAR, ringTint, BELT, nebula, ringRadii, petSize, iconHTML, paintURL, hourWarn, satApps, satCount, toggleSat, ensureSats, openSat, closeSat, openOrbPop, closeOrbPop, autoGroup, folderName, setFolderName, expandNotifications, refreshNotifs,
+    // 🔒 화면 고정 · 🏓 우주 아케이드
+    LOCK, ARC, lockToggle, arcade: ARC,
     // 🪐 순환 멀티 페이지 · 자유 배치 · 폴더 · 위젯
     setPage, flip, grumBack, backHome, renderHome, renderPages, addWidget, placeWidgetAt, removeEntry, dropTo, startDrag, drUp, openFolder, closeFolder, addWidgets: addWidget, cellMenu, applyHomeStyle, ensureLayout, normalizeLayout, pageList, firstFreeIn, cover, loadCal,
     // 🛰️ 위성 탭 · 📌 하단 독 바꾸기
