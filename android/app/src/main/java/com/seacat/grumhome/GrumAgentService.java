@@ -180,6 +180,30 @@ public class GrumAgentService extends AccessibilityService {
         } catch (Throwable e) { return 0f; }
     }
 
+    /**
+     * 🛡 상태바 높이(px). 알림창이 내려오는 아주 좁은 영역을 재요.
+     */
+    static float statusBarPx(Context c) {
+        if (c == null) return 0f;
+        try {
+            int id = c.getResources().getIdentifier("status_bar_height", "dimen", "android");
+            if (id > 0) {
+                int px = c.getResources().getDimensionPixelSize(id);
+                if (px > 0) return px;
+            }
+        } catch (Throwable ignored) { }
+        return 24f * c.getResources().getDisplayMetrics().density;   // 못 재면 24dp 로
+    }
+
+    /**
+     * 🛡 위쪽 안전선(px) = 상태바 + 24dp. 이보다 위에서 시작하는 '끌기·쓸기'는 안드로이드가
+     * 알림창(상태바)을 내리는 동작으로 받아들여요 → 손 시뮬레이션에서는 그 위에서 끌기를 시작하지 않아요.
+     */
+    static float safeTopPx(Context c) {
+        if (c == null) return 0f;
+        return statusBarPx(c) + 24f * c.getResources().getDisplayMetrics().density;
+    }
+
     // ───── 🧲 자석: 지금 화면의 버튼·앱 아이콘 자리를 모아 커서를 중심으로 끌어당겨요 ─────
     private static volatile java.util.List<float[]> snapPts = java.util.Collections.emptyList();
     private static volatile float[] webPts = null;        // 🧲 런처 웹이 알려 준 아이콘 자리(0~1 쌍)
@@ -270,8 +294,8 @@ public class GrumAgentService extends AccessibilityService {
         int W = snapW, H = snapH;
         if (t == null || t.isEmpty() || W <= 0 || H <= 0) { snapLastX = Float.NaN; return null; }
         float px = (nx + predX) * W, py = (ny + predY) * H;   // 0.07초 뒤 예상 위치까지 봐요
-        float pad = W * (snapBig ? 0.034f : 0.026f);         // 요소 가장자리 바깥 이만큼까지 붙어요 (v8: 조금 더 넓게)
-        float base = W * (snapBig ? 0.092f : 0.075f);         // 요소가 작아도 이 반경 안이면 끌어와요
+        float pad = W * (snapBig ? 0.048f : 0.038f);         // 요소 가장자리 바깥 이만큼까지 붙어요 (v1.0.10: 더 넓게)
+        float base = W * (snapBig ? 0.122f : 0.102f);         // 요소가 작아도 이 반경 안이면 끌어와요 (v1.0.10: 자석 강화)
         // 손이 향하는 방향(진행 방향) 단위 벡터: 그쪽에 있는 아이콘·버튼에 먼저 힘을 실어요
         float vx = predX * W, vy = predY * H, vs = (float) Math.hypot(vx, vy);
         float ux = vs > 1e-4f ? vx / vs : 0, uy = vs > 1e-4f ? vy / vs : 0;
@@ -284,7 +308,7 @@ public class GrumAgentService extends AccessibilityService {
             float d = (float) Math.hypot(px - e[0], py - e[1]);
             float rad = Math.max(base, Math.min(e[2], e[3]) + pad * 1.6f);
             float score = d / rad;
-            if (score > 1.55f) continue;                                    // 너무 멀면 안 당겨요 (1.30 → 1.55)
+            if (score > 1.90f) continue;                                    // 너무 멀면 안 당겨요 (v1.0.10: 1.55 → 1.90)
             float ahead = d > 1f ? (ux * (e[0] - px) + uy * (e[1] - py)) / d : 1f;   // 1 = 정면, -1 = 뒤
             if (spd > 0.05f) {
                 if (ahead > 0) score *= 1f - 0.38f * spd * ahead;            // 가는 쪽에 있으면 먼저 끌어와요
@@ -293,7 +317,7 @@ public class GrumAgentService extends AccessibilityService {
             if (Math.abs(e[0] - snapLastX) < 6 && Math.abs(e[1] - snapLastY) < 6) score *= 0.70f;   // 붙어 있던 곳은 한 번 더 붙잡아요
             if (score < bestScore) {
                 bestScore = score; best = e;
-                float str = 0.74f + 0.26f * (1f - Math.min(1f, score));      // 붙으면 거의 중심 자리에 딱 (0.55 → 0.74)
+                float str = 0.88f + 0.12f * (1f - Math.min(1f, score));      // 붙으면 아이콘 중심에 딱 (v1.0.10: 0.88)
                 if (spd > 0.05f && ahead > 0) str += 0.15f * spd * ahead;
                 bestStr = Math.min(1f, str);
             }
@@ -312,7 +336,7 @@ public class GrumAgentService extends AccessibilityService {
         int W = snapW, H = snapH;
         if (t == null || t.length < 2 || W <= 0 || H <= 0) return null;
         float px = (nx + predX) * W, py = (ny + predY) * H;
-        float rad = W * (snapBig ? 0.060f : 0.048f);     // 아이콘 반경 + 여유
+        float rad = W * (snapBig ? 0.080f : 0.066f);     // 아이콘 반경 + 넉넉한 여유 (v1.0.10: 0.048 → 0.066)
         float best = 1e9f; float bx = 0, by = 0;
         for (int i = 0; i + 1 < t.length; i += 2) {
             if (t[i] < 0) continue;
@@ -324,7 +348,7 @@ public class GrumAgentService extends AccessibilityService {
         if (best > 1e8f) return null;
         snapLastX = bx; snapLastY = by;
         float k = 1f - Math.min(1f, best / rad);
-        return new float[]{bx / W, by / H, 0.72f + 0.24f * k};
+        return new float[]{bx / W, by / H, 0.90f + 0.10f * k};
     }
 
     /** 🧲 런처 화면이 아이콘 자리(0~1 쌍)를 알려 줘요. null/빈 값이면 지우기 */
@@ -639,6 +663,20 @@ public class GrumAgentService extends AccessibilityService {
                 if (sn != null && sn[2] >= 0.5f) { x0 = sn[0]; y0 = sn[1]; }
             }
             float ax = clamp01(x0) * (W - 1), ay = clamp01(y0) * (H - 1), bx = clamp01(x1) * (W - 1), by = clamp01(y1) * (H - 1);
+            // 🛡 v1.0.10 위쪽 안전선 — 알림창이 실수로 내려오지 않게
+            //   ① 끌기·길게 끌기는 상태바 + 24dp 아래에서 시작해요: 상태바에서 시작하는 아래 방향 끌기는
+            //      안드로이드가 '알림창 내리기'로 받아들여요.
+            //   ② 주인 폰의 다른 앱 상태바 자리는 누르지 않아요(퀵패널·알림창 오작동 방지).
+            //      구름 홈은 상태바를 숨긴 전체 화면이라 위쪽 단추가 그 자리에 있어 그대로 눌려야 해요.
+            float safe = safeTopPx(s);
+            boolean ours = root != null && root.getPackageName() != null
+                    && root.getPackageName().toString().equals(s.getPackageName());
+            if ("drag".equals(kind)) {
+                if (ay < safe) ay = safe;
+                if (by < safe) by = safe;
+            } else if (!ours && ay < statusBarPx(s)) {
+                return "";   // 다른 앱의 상태바는 누르지 않아요
+            }
             android.graphics.Path p = new android.graphics.Path(); p.moveTo(ax, ay);
             long dur;
             if ("drag".equals(kind)) { p.lineTo(bx, by); dur = Math.max(120, Math.min(900, ms)); }
@@ -674,6 +712,8 @@ public class GrumAgentService extends AccessibilityService {
             ((android.view.WindowManager) s.getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dm);
             s.dragW = dm.widthPixels; s.dragH = dm.heightPixels;
             float x = clamp01(nx) * (s.dragW - 1), y = clamp01(ny) * (s.dragH - 1);
+            // 🛡 (v1.0.10) 상태바에서 시작하는 끌기는 알림창을 내려 버려요 → 안전선 아래에서 시작해요
+            if (phase == 0 && y < safeTopPx(s)) { y = safeTopPx(s); if (y > s.dragH - 2) y = s.dragH - 2; }
             if (phase == 0) {
                 AccessibilityNodeInfo root = s.getRootInActiveWindow();
                 if (root != null && s.looksSensitive(root)) { s.dragStroke = null; return "이 화면(결제·비밀번호)은 손으로 끌지 않을게"; }
@@ -819,7 +859,12 @@ public class GrumAgentService extends AccessibilityService {
             case "next": p.moveTo(w * 0.92f, cy); p.lineTo(w * 0.08f, cy); dur = 105; break;
             case "prev": p.moveTo(w * 0.08f, cy); p.lineTo(w * 0.92f, cy); dur = 105; break;
             case "down": p.moveTo(cx, h * 0.90f); p.lineTo(cx, h * 0.10f); dur = 115; break;
-            default: p.moveTo(cx, h * 0.10f); p.lineTo(cx, h * 0.90f); dur = 115; break;
+            // ⬆ up = 손가락이 아래로 내려가는 쓸기: 상태바에서 시작하면 알림창이 내려와요 → 안전선 아래(h의 22%~30%)에서 시작
+            default: {
+                float y0 = Math.max(h * 0.22f, safeTopPx(this) * 1.35f);
+                if (y0 > h * 0.32f) y0 = h * 0.32f;
+                p.moveTo(cx, y0); p.lineTo(cx, h * 0.92f); dur = 115; break;
+            }
         }
         android.accessibilityservice.GestureDescription g = new android.accessibilityservice.GestureDescription.Builder()
             .addStroke(new android.accessibilityservice.GestureDescription.StrokeDescription(p, 0, dur)).build();

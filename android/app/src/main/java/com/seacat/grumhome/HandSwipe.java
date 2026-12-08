@@ -73,6 +73,9 @@ import java.util.List;
  * - 카메라 화면 가운데만(가장자리 여백 16~20%씩 크롭) 폰 화면 0~100%로 매핑해요. 손을 조금만 움직이거나
  *   멀리서 작게 비춰도 화면 구석까지 닿고, 손이 프레임 가장자리로 가서 놓치는 일이 줄어요.
  *   (v1.0.6) 아래쪽은 여백을 조금 더 넓히고(20%) 아래로 살짝 늘여, 화면 맨 아랫단·독까지 손이 닿아요.
+ *   (v1.0.10) 아래 여백을 14%로 좁혀 손을 조금만 내려도 독·내비게이션까지 100% 닿고, 화면 아래 40%는 2배 기울기로
+ *   늘여 팔을 걸친 자세에서도 닿아요. 느릴 때의 감쇠를 더 세게(묵직) 하고 데드존을 넓혀 커서가 떨지 않아요
+ *   (실제 손가락으로 누르는 느낌 · 자석 틱/클릭 진동 · 클릭 리플은 OverlayService 가 그려요).
  * - (v1.0.6) ⏸ 엄지+중지 클러치: 엄지와 중지를 맞대고 있는 동안은 커서를 멈춰요. 쓸어넘긴 뒤 손을
  *   되돌릴 때 반대로 다시 쓸리는 일이 없고, 되돌린 자리에서 떼면 거기서부터 다시 움직여요.
  * - (v1.0.6) ✊ 클릭은 주먹을 쥐기 0.17초 전에 가리키던 자리에 잠가요(손끝이 말려도 아래로 밀리지 않아요).
@@ -512,12 +515,14 @@ public class HandSwipe {
         void reset() { x = Float.NaN; dx = 0; }
     }
     // minCut 낮음 = 느리게 움직일 때 강하게 붙잡아 묵직, beta 높음 = 빠를 때 지체 없이 따라옴
-    // v8: 매핑을 넓혀(×1.47) 손떨림도 같이 커지므로, 느릴 땐 더 묵직하게(minCut↓) 빠를 땐 더 즉시(beta↑) 잡아요.
-    private final Euro fx = new Euro(2.1f, 3.5f, 0.0016f), fy = new Euro(2.1f, 3.5f, 0.0016f);
+    // v1.0.10: 실제 손가락으로 화면을 '묵직하게' 누르는 느낌이 나도록 느릴 때의 붙잡음을 더 세게(minCut↓),
+    //   대신 빠르게 지나갈 때는 지체 없이 따라오게(beta↑) 했어요. 데드존도 조금 넓혀(0.30% ≈ 6px)
+    //   가만히 있을 때 커서가 바들바들 떨지 않고 한 자리에 무게 있게 잠겨요.
+    private final Euro fx = new Euro(1.35f, 5.2f, 0.0030f), fy = new Euro(1.35f, 5.2f, 0.0030f);
     /** 끄는 동안(손가락이 화면을 미는 동안)은 1:1로 즉시 따라오게, 놓거나 조준할 땐 묵직하게 */
     private void filterFor(boolean dragging) {
         if (dragging) { fx.set(16f, 0.4f); fy.set(16f, 0.4f); }
-        else { float m = bigScreen ? 2.4f : 2.0f, b = bigScreen ? 3.7f : 3.3f; fx.set(m, b); fy.set(m, b); }
+        else { float m = bigScreen ? 1.55f : 1.25f, b = bigScreen ? 5.4f : 4.9f; fx.set(m, b); fy.set(m, b); }
     }
     private boolean idxDown = false;
     private long dragT0 = 0;
@@ -572,8 +577,9 @@ public class HandSwipe {
     private long lastExpTune = 0;
     private float fistProg = 0;
     // 🧲 자석 · 🔊 볼륨 · 🏷 배지
-    private boolean magOn = false, magHas = false;
+    private boolean magOn = false, magHas = false, lastMagnet = false;
     private float magK = 0, lastMagX = 0, lastMagY = 0;
+    private long magTickAt = 0; private float magTickX = 0, magTickY = 0;   // 자석에 '새로' 붙은 자리 (틱 진동)
     // 🤏🤚 5손가락 그랩 = 가로 스크롤 · ⌨️ 타이핑 보호
     private int grabFrames = 0;
     private boolean grabOn = false;
@@ -597,20 +603,28 @@ public class HandSwipe {
     // v1.0.6: 아래쪽 여백을 20%로 조금 더 넓히고(손이 조금만 내려가도 맨 아래까지) 아래로 살짝 늘려요.
     //   손을 조금만 움직이거나 멀리서 비춰도 화면 구석(특히 하단 독·네비게이션)까지 여유롭게 닿아요.
     private static final float MAP_PAD = 0.16f;          // 좌우 여백 16%
-    private static final float MAP_PAD_Y = 0.20f;         // 위아래 여백 20% (아래 끝까지 닿게)
-    private static final float MAP_REACH_Y = 1.08f;       // 세로로 8% 더 늘여 맨 아래·맨 위까지
-    private static final float MAP_GAMMA_Y = 0.95f;       // 아래쪽으로 아주 살짝 치우치게(엄지·손끝이 아래에 머물러요)
+    // v1.0.10: 아래쪽 여백을 20% → 14%로 좁히고 아래로 14% 더 늘여, 손이 조금만 내려가도 화면 맨 아랫단까지 닿아요
+    private static final float MAP_PAD_Y = 0.14f;         // 위아래 여백 14% (아래 끝까지 닿게)
+    private static final float MAP_REACH_Y = 1.14f;       // 세로로 14% 더 늘여 맨 아래·맨 위까지
+    private static final float MAP_GAMMA_Y = 0.92f;       // 아래쪽으로 아주 살짝 치우치게(엄지·손끝이 아래에 머물러요)
+    // 🕳 아래 도달 보조: 화면 아래 40%는 손 움직임의 마지막 20%로 닿아요(독·내비게이션까지 100%)
+    private static final float REACH_KNEE = 0.60f, REACH_GAIN = 2.0f;
     private static float span(float v) { return spanPad(v, MAP_PAD); }
     private static float spanPad(float v, float pad) { float r = (v - pad) / (1f - 2f * pad); return r < 0 ? 0 : (r > 1 ? 1 : r); }
     /** 커서 x: 좌우 16% 크롭 */
     private float spanX(float v) { return spanPad(v, MAP_PAD); }
-    /** 커서 y: 위아래 20% 크롭 + 아래로 8% 늘임 (화면 맨 아랫단까지 손이 닿게) */
+    /** 커서 y: 위아래 14% 크롭 + 아래로 14% 늘임 + 아래쪽 가속 (화면 맨 아랫단·독까지 손이 닿게) */
     private float spanY(float v) {
         float r = spanPad(v, MAP_PAD_Y);
         r = 0.5f + (r - 0.5f) * MAP_REACH_Y;
         if (r < 0f) r = 0f; else if (r > 1f) r = 1f;
         double g = Math.pow(r, MAP_GAMMA_Y);
-        return (float) (g < 0 ? 0 : (g > 1 ? 1 : g));
+        r = (float) (g < 0 ? 0 : (g > 1 ? 1 : g));
+        // ⬇ v1.0.10 아래 도달 보조: 무릎(0.60) 아래로는 2배 기울기로 늘여, 손을 카메라 아래끝까지
+        //   내리지 못하는 자세(책상·무릎에 팔을 건 자세)에서도 하단 독·내비게이션 위까지 100% 닿아요.
+        //   화면 위쪽(0~60%)은 그대로라 조준 감각은 예전과 같아요.
+        if (r > REACH_KNEE) r = REACH_KNEE + (r - REACH_KNEE) * REACH_GAIN;
+        return r > 1f ? 1f : r;
     }
     private static float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
     /** 화면이 넓으면(펼친 폴드) 조금 더 크게, 좁으면(접힌 바) 조금 더 곱게 움직여요 */
@@ -844,6 +858,16 @@ public class HandSwipe {
         magK += (targetMag - magK) * (targetMag > magK ? 0.75f : 0.09f);   // 붙을 땐 두 프레임 만에 딱, 뗄 땐 끈질기게
         if (magK < 0.03f) magK = 0f;
         boolean magnet = magK > 0.25f;
+        // 🧲 자석에 새로 붙는 순간 아주 가벼운 틱(EFFECT_TICK) — 실제 손가락이 아이콘에 닿는 느낌.
+        //    같은 아이콘에 머무는 동안은 울리지 않고, 다른 아이콘으로 옮겨 갈 때만 0.25초에 한 번 울려요.
+        if (magnet && !Float.isNaN(magX)) {
+            boolean other = !lastMagnet || Math.hypot(magX - magTickX, magY - magTickY) > 0.06f;
+            if (other && now - magTickAt > 250) {
+                magTickAt = now; magTickX = magX; magTickY = magY;
+                cb.onBuzz(4);
+            }
+        }
+        lastMagnet = magnet;
         float ax = nx, ay = ny;
         if (magK > 0f && magHas) { ax = nx + (lastMagX - nx) * magK; ay = ny + (lastMagY - ny) * magK; }
         // 누르는 중(끌기)에는 계속 따라가고, 손가락이 아직 가까워지는 중일 때만 잠가요
@@ -986,7 +1010,7 @@ public class HandSwipe {
                 while (turn > Math.PI) turn -= 6.2832f;
                 while (turn < -Math.PI) turn += 6.2832f;
                 dragTurn += Math.abs(turn); dragAng = ang;
-                if (dragTurn > 0.50f) dragAxis = 3;      // 약 29도 넘게 휘면 '그리기'로 봐요
+                if (dragTurn > 0.35f) dragAxis = 3;      // 약 20도만 휘어도 '그리기'로 봐요 (블랙홀 원이 더 잘 그려지게)
             }
             boolean drawing = dragAxis == 3;
             // 붙인 채 '짧고 빠르게' 튕기면 끌지 말고, 놓는 순간 그 방향으로 한 장 넘겨요 (그리기는 예외)

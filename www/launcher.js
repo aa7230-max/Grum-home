@@ -26,7 +26,7 @@
   try { UP = isNative ? plug('GrumUpdate') : null; } catch (e) { console.error('[구름 홈] GrumUpdate 연결 실패', e); }
 
   /* ── 버전 (설정·업데이트 표시에 써요) ── */
-  const GRUM_VERSION = '1.0.9';
+  const GRUM_VERSION = '1.0.10';
 
   const S = {
     apps: [], byPkg: new Map(), use: {}, pin: [], dockPin: [], q: '', cat: '',
@@ -2808,7 +2808,8 @@
       if (!didPlay && far && Math.abs(dx) > Math.abs(dy)) { flip(dx < 0 ? 1 : -1); return; }
       if (axis === 'lock' || axis === '') return;
       if (dy < -70 && Math.abs(dy) > Math.abs(dx) * 1.1 && dt < 1500) { showView('drawer'); return; }   // 서랍은 목록만 (검색은 칸을 눌렀을 때만)
-      else if (dy > 80 && Math.abs(dy) > Math.abs(dx) && dt < 1500) expandNotifications();
+      // 🛡 v1.0.10: 아래로 쓸어내려도 알림창을 더 이상 열지 않아요 — 원 그리기·끌기가 알림창을 내리는 일이 없게.
+      //    알림창은 폰 화면 맨 위에서 직접 내리거나 설정의 「알림」에서 여세요.
     }, { passive: true });
   }
 
@@ -3524,8 +3525,10 @@
       if (PHY.suppressTap) return;   // 운석을 잡았다 놓은 손가락으로 앱을 열지 않아요
       if (O.moved < 9 && p0) {
         const rect = c.getBoundingClientRect(), x = e.clientX - rect.left, y = e.clientY - rect.top;
-        if (Math.hypot(x - O.cx, y - O.cy) < O.cr + 8) { PHY.petPop(); handToggle(); return; }
         const hit = orbitHit(x, y);
+        // 🖐 가운데 구름 = 손 시뮬레이션 켜기/끄기. v1.0.10: 손 커서로도 쉽게 반경을 8 → 22px 로 넓혔어요.
+        //   단, 그 자리에 행성이 있으면 행성을 먼저 열어요 (넓힌 반경이 안쪽 궤도 앱을 가로쳀지 않게)
+        if (!hit && Math.hypot(x - O.cx, y - O.cy) < O.cr + 22) { PHY.petPop(); handToggle(); return; }
         // 궤도는 계속 돌아서, 빈 곳을 누른 사이 행성이 손끝 아래로 지나갈 수 있어요.
         // '누를 때와 뗄 때 같은 행성'일 때만 열어요 (엉뚱한 앱·구름 대화가 갑자기 열리지 않게)
         if (hit && hit.a.pkg !== O.downKey) { p0 = null; return; }
@@ -3554,7 +3557,7 @@
     c.addEventListener('pointerdown', e => {
       const rect = c.getBoundingClientRect(), x = e.clientX - rect.left, y = e.clientY - rect.top;
       clearTimeout(holdT);
-      if (Math.hypot(x - O.cx, y - O.cy) < O.cr + 10) { holdT = setTimeout(() => { O.moved = 99; openRing(); }, 560); return; }
+      if (!orbitHit(x, y) && Math.hypot(x - O.cx, y - O.cy) < O.cr + 22) { holdT = setTimeout(() => { O.moved = 99; openRing(); }, 560); return; }   // v1.0.10: 반경 10 → 22px (행성 위는 제외)
       // ✎ 궤도 앱 교체: 행성을 2초 꾹 누르면 '궤도에 올릴 앱' 화면이 열려요
       const hit = orbitHit(x, y);
       // 🛰️ 달 위성을 길게(0.45초) 누르면 '이게 뭔지' 카드가 열려요 (짧게 톡 누르면 그대로 실행)
@@ -5059,7 +5062,7 @@
   /* ═══════════ 🕳 블랙홀 · 💥 빅뱅 · ☄️ 새총 · 🌌 기울기 ═══════════
      우주에 손을 대면 물리가 반응해요. 모두 #fx 캔버스 위에서 돌아가고,
      입자는 풀에서 꺼내 쓰며 개수를 묶어 프레임당 비용을 1ms 아래로 잡아요.
-     · 빈 우주에 원을 400° 넘게 빙글빙글 → 블랙홀이 생겨 먼지·운석을 소용돌이로 빨아들여요
+     · 빈 우주에 원을 300° 넘게 빙글빙글 → 블랙홀이 생겨 먼지·운석을 소용돌이로 빨아들여요
      · 빈 우주를 톡톡 두 번 → 청록+화이트 충격파가 퍼지며 먼지·운석이 사방으로 튕겨요
      · 운석을 잡아 뒤로 당겼다 놓으면 → 불꽃 꼬리를 달고 날아가 부딪혀 터져요
      · 폰을 기울이면 → 은하수·별빛·소행성대가 살짝 시차로 흔들리고 운석에 중력이 실려요 */
@@ -5069,7 +5072,7 @@
     grab: null, ring: null, tap: { x: 0, y: 0, t: 0 }, suppressTap: false, pdown: false, pos: { x: 0, y: 0 },
     ptrs: new Map(), pinch: null, warp: { t: -1, life: 1.25 }, pop: [], blasts: 0,
     starPts: null, starDpr: 1, links: [], starLast: null, starT: 0,
-    TURN: 6.98,            // 약 400° (한 바퀴 조금 넘게) 돌리면 소환
+    TURN: 5.24,            // 약 300° (한 바퀴에 조금 모자라게) 돌려도 소환 — 손 시뮬레이션으로도 쉬워요 (v1.0.10 · 400°→300°)
     cool: 0, cost: 0, holes_made: 0, bangs: 0, thrown: 0, eaten: 0, lastSpawn: 0,
 
     /* ── 손가락이 UI 위인지 (아이콘·단추·시트에서는 물리를 쓰지 않아요) ── */
@@ -5157,17 +5160,22 @@
       }
       const P = R.pts;
       const last = P[P.length - 1];
-      if (last && Math.hypot(x - last.x, y - last.y) < 2.5) return;
-      P.push({ x, y });
-      if (P.length > 120) P.shift();
+      if (last && Math.hypot(x - last.x, y - last.y) < 1.6) return;
+      // 🖐 손 시뮬레이션 커서는 1~3px씩 떨려요: 점을 아주 살짝 늑여(0.7) 원 판정이 흔들리지 않게 해요
+      const sm = R.sm || (R.sm = { x, y });
+      sm.x += (x - sm.x) * 0.7; sm.y += (y - sm.y) * 0.7;
+      P.push({ x: sm.x, y: sm.y });
+      if (P.length > 240) P.shift();          // v1.0.10: 120 → 240 (천천히 큰 원을 그려도 각도가 잘리지 않게)
       // 원의 중심·반지름: 점들에 가장 잘 맞는 원(최소자승) — 손으로 대충 그려도 중심이 잡혀요
       const c = fitCircle(P) || (R.c || { x, y });
       R.c = c;
       let rmin = 1e9, rmax = 0, sum = 0;
       for (const p of P) { const d = Math.hypot(p.x - c.x, p.y - c.y); sum += d; if (d < rmin) rmin = d; if (d > rmax) rmax = d; }
       const rmean = sum / P.length;
-      const lim = Math.min(FX.w, FX.h) * 0.46;
-      R.ok = rmean > 17 && rmean < lim && (rmax - rmin) < Math.max(34, rmean * 0.85);
+      const lim = Math.min(FX.w, FX.h) * 0.50;
+      // v1.0.10: 손으로 그린 원은 찌그러지고 반경이 흔들려요 → 작은 원(12px~)도, 꾀 찌그러진 원도 받아요
+      R.ok = rmean > 12 && rmean < lim && (rmax - rmin) < Math.max(46, rmean * 1.05);
+      if (R.ok) R.okAt = now;                 // 방금 원 모양이었나 (한두 프레임 흔들려도 이어서 세요)
       // 누적 각도
       let acc = 0;
       for (let i = 1; i < P.length; i++) {
@@ -5175,11 +5183,15 @@
         const a2 = Math.atan2(P[i].y - c.y, P[i].x - c.x);
         let d = a2 - a1;
         while (d > Math.PI) d -= 6.2832; while (d < -Math.PI) d += 6.2832;
-        acc += d;
+        // 🛡 한 걸음에 60° 넘게 튀는 건 원을 그린 게 아니라 중심을 가로지른 것(좌우 낙서·손 떨림)이에요.
+        //    진짜 원은 30fps 로 빨라도 한 걸음 20° 안쪽이라, 이 문턱을 넘는 조각은 세지 않아요.
+        if (Math.abs(d) < 1.05) acc += d;
       }
       R.acc = acc; R.r = rmean; R.cx = c.x; R.cy = c.y;
-      R.armed = R.ok && Math.abs(acc) > 2.1;
-      if (R.ok && Math.abs(acc) >= this.TURN && now - this.cool > 900) {
+      R.armed = R.ok && Math.abs(acc) > 1.6;
+      // 한두 프레임 원 판정이 흔들려도(손 떨림) 방금까지 원이었으면 계속 세요 (okAt 기억 0.45초)
+      const ringOk = R.ok || (R.okAt && now - R.okAt < 450);
+      if (ringOk && Math.abs(acc) >= this.TURN && now - this.cool > 900) {
         R.fired = true;
         const rr = Math.max(30, Math.min(74, rmean * 0.5));
         this.hole(c.x, c.y, rr);

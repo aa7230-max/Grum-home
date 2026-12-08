@@ -303,6 +303,7 @@ public class OverlayService extends Service {
     private int curState = 1;
     private boolean curMagnet = false;
     private long pressAt = 0;
+    private long clickAt = 0;              // 💥 마지막 클릭 시각 (안쪽으로 눌렸다가 퍼지는 리플)
 
     private void handCursor(float x, float y, int st, boolean magnet) {
         try {
@@ -333,15 +334,20 @@ public class OverlayService extends Service {
                         float w = getWidth(), cc = w / 2f, r = w / 2f - dp(3);
                         int s0 = curState; boolean mag = curMagnet;
                         boolean down = s0 == 2;
-                        float cr = down ? r * 0.84f : r;
+                        long pNow = android.os.SystemClock.uptimeMillis();
+                        long cAge = clickAt == 0 ? 99999L : pNow - clickAt;
+                        // 💥 클릭 순간엔 커서가 안쪽으로 꾹 눌렸다가(0.08초) 탄력으로 돌아와요
+                        float pressK = 1f;
+                        if (cAge < 240) pressK = cAge < 80 ? 1f - 0.22f * (cAge / 80f) : 0.78f + 0.22f * ((cAge - 80f) / 160f);
+                        float cr = (down ? r * 0.84f : r) * pressK;
                         pt.setStyle(Paint.Style.FILL);
                         pt.setColor(s0 == 5 ? 0x292F80C0 : mag ? 0x4469F0AE : s0 == 3 ? 0x99FF8A3D : down ? 0x9CFFB86B : s0 == 4 ? 0x22999999 : 0x1A5EF2FF);
                         c.drawCircle(cc, cc, cr, pt);
                         pt.setStyle(Paint.Style.STROKE); pt.setStrokeWidth(dp(s0 == 1 || s0 == 4 ? 1.6f : down ? 2.8f : 2.2f));
                         pt.setColor(s0 == 5 ? 0x99FFFFFF : mag ? 0xFF69F0AE : s0 == 4 ? 0xAA999999 : s0 == 1 ? 0xCCFFFFFF : 0xFFFF8A3D);
                         c.drawCircle(cc, cc, cr, pt);
-                        long pNow = android.os.SystemClock.uptimeMillis();
-                        float p01 = pressAt == 0 ? 1f : Math.min(1f, (pNow - pressAt) / 230f);
+                        long pNow2 = pNow;
+                        float p01 = pressAt == 0 ? 1f : Math.min(1f, (pNow2 - pressAt) / 230f);
                         if (down && p01 < 1f) {
                             int a = (int) (110 * (1f - p01));
                             pt.setStyle(Paint.Style.STROKE); pt.setStrokeWidth(dp(2.4f * (1f - p01) + 0.6f));
@@ -350,6 +356,20 @@ public class OverlayService extends Service {
                             postInvalidateDelayed(16);
                         }
                         if (s0 == 1) { pt.setStyle(Paint.Style.FILL); pt.setColor(0x99FFFFFF); c.drawCircle(cc, cc, dp(1.4f), pt); }
+                        // 💥 클릭 리플: 커서가 꾹 눌린 뒤 두 겹의 물결이 바깥으로 퍼지며 사라져요 (0.34초)
+                        if (cAge < 340) {
+                            float k = cAge / 340f;
+                            float rp = k < 0.24f ? 1f - 0.40f * (k / 0.24f) : 0.60f + 0.80f * ((k - 0.24f) / 0.76f);
+                            int ra = (int) (140 * (1f - k) * (1f - k * 0.4f));
+                            pt.setStyle(Paint.Style.STROKE);
+                            pt.setStrokeWidth(dp(2.8f * (1f - k) + 0.6f));
+                            pt.setColor((ra << 24) | 0x00FFD9A0);
+                            c.drawCircle(cc, cc, r * rp, pt);
+                            pt.setStrokeWidth(dp(1.3f * (1f - k) + 0.4f));
+                            pt.setColor((((int) (ra * 0.7f)) << 24) | 0x00FFFFFF);
+                            c.drawCircle(cc, cc, r * (0.55f + rp * 0.55f), pt);
+                            postInvalidateDelayed(16);
+                        }
                         if (mag) { pt.setStrokeWidth(dp(1.2f)); pt.setColor(0xCC69F0AE); c.drawCircle(cc, cc, cr - dp(4), pt); }
                         if (s0 == 5) {
                             pt.setStyle(Paint.Style.FILL); pt.setColor(0xEEFFFFFF);
@@ -388,10 +408,28 @@ public class OverlayService extends Service {
     };
 
     private void handBuzz(int kind) {
+        // 1 = 살짝(끌기 시작·클러치) · 2 = 톡(클릭) · 3 = 꾹(길게 누르기) · 4 = 틱(자석에 붙음)
         try {
             android.os.Vibrator v = (android.os.Vibrator) getSystemService(VIBRATOR_SERVICE); if (v == null || !v.hasVibrator()) return;
-            long ms = kind == 3 ? 60 : kind == 2 ? 35 : 18; int amp = kind == 3 ? 255 : kind == 2 ? 220 : 140;
-            if (Build.VERSION.SDK_INT >= 26) v.vibrate(android.os.VibrationEffect.createOneShot(ms, amp)); else v.vibrate(ms);
+            if (Build.VERSION.SDK_INT < 26) { v.vibrate(kind == 3 ? 60 : kind == 2 ? 30 : 16); return; }
+            if (kind == 4) {
+                // 🧲 자석 틱: 실제 손가락이 아이콘에 '닿는' 느낌 — 아주 가볍게 한 번
+                v.vibrate(Build.VERSION.SDK_INT >= 29
+                    ? android.os.VibrationEffect.createPredefined(android.os.VibrationEffect.EFFECT_TICK)
+                    : android.os.VibrationEffect.createOneShot(9, 90));
+                return;
+            }
+            if (kind == 2) {
+                // ✊ 톡: 단단하고 분명한 클릭 — 시스템 클릭 효과에 25ms 진동을 더해
+                //   효과음·햅틱 설정이 약한 폰에서도 '눌린' 느낌이 남게 해요.
+                if (Build.VERSION.SDK_INT >= 29) {
+                    try { v.vibrate(android.os.VibrationEffect.createPredefined(android.os.VibrationEffect.EFFECT_CLICK)); } catch (Throwable ignored) { }
+                }
+                v.vibrate(android.os.VibrationEffect.createOneShot(25, 220));
+                return;
+            }
+            long ms = kind == 3 ? 60 : 18; int amp = kind == 3 ? 255 : 140;
+            v.vibrate(android.os.VibrationEffect.createOneShot(ms, amp));
         } catch (Exception ignored) { }
     }
 
@@ -445,8 +483,15 @@ public class OverlayService extends Service {
     }
 
     private void handTouch(String kind, float x0, float y0, float x1, float y1, long ms) {
+        if ("tap".equals(kind)) handClickFx();
         String r = GrumAgentService.handTouch(kind, x0, y0, x1, y1, ms);
         if (r != null && !r.isEmpty()) toast(r);
+    }
+
+    /** 💥 클릭 리플: 커서가 안쪽으로 꾹 눌렸다가 퍼지는 모션을 시작해요 (보이는 위치는 그대로) */
+    private void handClickFx() {
+        clickAt = android.os.SystemClock.uptimeMillis();
+        try { if (curView != null && curAttached) curView.invalidate(); } catch (Exception ignored) { }
     }
 
     /** ✋ 손 시뮬레이션이 꺼질 때: 커서·미니맵·배지·주먹 게이지를 즉시 지워요 (잔상 방지) */

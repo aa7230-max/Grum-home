@@ -88,6 +88,20 @@ public class GrumUpdatePlugin extends Plugin {
                     apk.delete();
                     throw new Exception("구름 홈 파일이 아니라서 설치하지 않았어요" + (ai == null ? "" : " (" + ai.packageName + ")"));
                 }
+                // 🔎 v1.0.10: '앱이 설치되지 않음'의 흔한 두 까닭을 미리 걸러요 (설치 화면까지 가서 실패하지 않게)
+                //   ① 지금 깔린 판보다 낮은 versionCode → 안드로이드가 덮어쓰기를 거부해요
+                //   ② 서명(열쇠)이 다른 APK → 덮어쓸 수 없어요 (예전 앱을 지워야 해요)
+                android.content.pm.PackageInfo cur = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
+                long curCode = Build.VERSION.SDK_INT >= 28 ? cur.getLongVersionCode() : cur.versionCode;
+                long newCode = Build.VERSION.SDK_INT >= 28 ? ai.getLongVersionCode() : ai.versionCode;
+                if (newCode < curCode) {
+                    apk.delete();
+                    throw new Exception("받은 판(" + newCode + ")이 지금 판(" + curCode + ")보다 낮아 설치할 수 없어요");
+                }
+                if (!sameSigner(c, cur, ai)) {
+                    apk.delete();
+                    throw new Exception("지금 깔린 구름 홈과 서명이 달라 덮어쓸 수 없어요 · 예전 앱을 지우고 새로 설치해 주세요");
+                }
                 try { c.getSharedPreferences("grum_overlay", Context.MODE_PRIVATE).edit().putBoolean("restartAfterUpdate", OverlayService.running).apply(); } catch (Exception e) {}
                 if (sessionInstall(c, apk)) { call.resolve(); return; }
                 Uri u = FileProvider.getUriForFile(c, c.getPackageName() + ".fileprovider", apk);
@@ -98,6 +112,26 @@ public class GrumUpdatePlugin extends Plugin {
             } catch (Exception e) { call.reject("download failed: " + e.getMessage()); }
             finally { busy = false; }
         }).start();
+    }
+
+    /** 🔎 깔린 앱과 받은 APK 의 서명이 같은가 (다르면 덮어쓰기 설치가 거부돼요: INSTALL_FAILED_UPDATE_INCOMPATIBLE) */
+    private static boolean sameSigner(Context c, android.content.pm.PackageInfo cur, android.content.pm.PackageInfo next) {
+        try {
+            if (Build.VERSION.SDK_INT >= 28) {
+                android.content.pm.PackageInfo a = c.getPackageManager().getPackageInfo(c.getPackageName(), android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
+                android.content.pm.PackageInfo b = c.getPackageManager().getPackageArchiveInfo(
+                    new File(new File(c.getCacheDir(), "update"), "grum-home.apk").getAbsolutePath(),
+                    android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
+                if (a == null || b == null || a.signingInfo == null || b.signingInfo == null) return true;
+                android.content.pm.Signature[] sa = a.signingInfo.hasMultipleSigners()
+                    ? a.signingInfo.getApkContentsSigners() : a.signingInfo.getSigningCertificateHistory();
+                android.content.pm.Signature[] sb = b.signingInfo.hasMultipleSigners()
+                    ? b.signingInfo.getApkContentsSigners() : b.signingInfo.getSigningCertificateHistory();
+                if (sa == null || sb == null || sa.length == 0 || sb.length == 0) return true;
+                return sa[0].hashCode() == sb[0].hashCode();
+            }
+            return true;
+        } catch (Throwable e) { return true; }   // 못 견줘 봤으면 그냥 설치해 보게 둬요 (설치 결과가 알려 줘요)
     }
 
     /** PackageInstaller 방식: 안드로이드 12 이상에서 이 앱이 설치해 온 앱이면 확인 창 없이 조용히 덮어써요. 안 되면 확인 창을 띄워요. */
