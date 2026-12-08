@@ -1179,11 +1179,13 @@ public class HandSwipe {
 
         // ✌️ 브이 = 음성인식/받아쓰기: 타이핑 보호보다 먼저 봐서 카톡 입력창이 떠 있어도 바로 켜져요
         if (vNow) voiceLastAt = now;
+        if (!vNow && now - voiceLastAt > VOICE_GRACE_MS && glock.owner() == GestureLock.VOICE) glock.release(GestureLock.VOICE, now);
         boolean voiceHeld = vNow || (voiceStart > 0 && now - voiceLastAt <= VOICE_GRACE_MS);
         if (voiceHeld && !fistNow && ready) {
             if (voiceStart == 0) voiceStart = now;
-            if (!voiceFired && voiceArmed && now - voiceStart >= VOICE_HOLD_MS && now >= voiceReady) {
+            if (!voiceFired && voiceArmed && now - voiceStart >= VOICE_HOLD_MS && now >= voiceReady && glock.can(GestureLock.VOICE, now)) {
                 voiceFired = true; voiceArmed = false; voiceReady = now + VOICE_COOLDOWN_MS; lastAct = now;
+                glock.acquire(GestureLock.VOICE, now);
                 cb.onBuzz(2); cb.onVoice();
                 flashBadge("✌️ 받아쓰기", now, 900);
             }
@@ -1446,7 +1448,14 @@ public class HandSwipe {
         //   입력창에 보낼 글이 있으면 0.4초만 쥐어도 게이지가 차며 바로 전송하고, 받아쓰는 중(아직 글 없음)에는 클릭하지 않아요.
         //   한 번 나간 클릭·전송은 주먹을 펴도 다시 나가지 않아요(fistFired).
         if (fistNow && now - startedAt > 500 && ready) {
+            if (fistStart == 0 && !glock.can(GestureLock.FIST, now)) {
+                // 🛡️ 방금 끝난 다른 제스처의 쿨다운(0.25초) 중이면 이번 주먹은 쉬어요 (헛클릭 방지)
+                cb.onCursor(cx, cy, 1, magnet);
+                frameGap = GAP_ACTIVE;
+                return;
+            }
             if (fistStart == 0) {
+                glock.acquire(GestureLock.FIST, now);
                 fistStart = now; fistFired = false;
                 // 쥐는 순간 입력창 상태를 새로 읽어요: ✌️로 받아쓴 글이 있으면 바로 전송 모드, 아직 받아쓰는 중이면 클릭하지 않아요
                 inputFocus = GrumAgentService.handFocusedInput();
@@ -1503,6 +1512,7 @@ public class HandSwipe {
                 cb.onBuzz(2); cb.onTap(fistX, fistY); flashBadge("✊ 클릭", now, 450);
             }
             fistStart = 0; fistFired = false;
+            glock.release(GestureLock.FIST, now);       // 🛡️ 주먹을 폈어요 → 0.25초 쿨다운
             if (fistProg > 0) { fistProg = 0; cb.onFistProgress(0); }
             cb.onCursor(cx, cy, 1, magnet);
             return;
@@ -1524,6 +1534,7 @@ public class HandSwipe {
         } else {
             shakaAt = 0;
             if (now - lastShaka > 900 && !shakaNow) shakaArmed = true;
+            if (glock.owner() == GestureLock.VOICE) glock.release(GestureLock.VOICE, now);   // 🛡️ 자세를 풀면 락도 풀어요
         }
 
         // ✌️ 브이(검지·중지만 폄)는 위에서 타이핑 보호보다 먼저 처리해요: 카톡 입력창이 떠 있어도 바로 켜지게
@@ -1791,6 +1802,7 @@ public class HandSwipe {
         thumbAt = 0; thumbArmed = true;
         handRightKnown = false; handRightFrames = 0;
         if (now - lastHand > 350) { // 아주 잠깐 놓친 건 기다려요
+            glock.clear();          // 🛡️ 손을 잃었으면 제스처 락도 비워요 (다시 잡으면 새로 시작)
             if (idxDown) endDrag(now, true);
             pinchConsumed = false; fx.reset(); fy.reset(); filterFor(false); curHist.clear();
             pinch.reset(); pinDelX = 0; pinDelY = 0;

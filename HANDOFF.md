@@ -61,7 +61,7 @@
 - `test/v116_check.py` 화면 점검 **18항목**(412×892 · 884×730): 블랙홀 소환 입자 18개·`flush` 즉시 0·자연 소멸 뒤 입자 0과
   캔버스 주황 입자 픽셀 0·🔒 해제 즉시 0·⚙「내 손 3초 맞춤」·새 제스처 안내·가로 넘침 0·콘솔 오류 0.
   기존 `check.py`·`native_check.py`·`touch_check.py`·`v115_check.py`(63개)·`settings_check.py` 도 그대로 통과.
-- (v1.0.16 은 versionCode 16 · versionName 1.0.16 · `391c2800…` 열쇠로 서명 · sha256 `4a3bfcae…`, 27.9MB)
+- (v1.0.16 은 versionCode 16 · versionName 1.0.16 · `391c2800…` 열쇠로 서명 · sha256 `58a8d587…`, 27.9MB)
 
 ## v1.0.15 (2026-12-08)
 
