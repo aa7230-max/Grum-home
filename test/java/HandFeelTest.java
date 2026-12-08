@@ -120,16 +120,16 @@ public final class HandFeelTest {
            String.format(Locale.ROOT, "손 0.620 · 커서 %.3f (%dms)", v, ms));
     }
 
-    // ───────── ② 화면 맨 아래(독) 도달 ─────────
+    // ───────── ② 화면 맨 아래(독) 도달 + (v1.0.16) 아래쪽 기울기 완만 ─────────
     private static void reach() {
-        ok("카메라 58%(팔을 편하게 든 자세) → 화면 0.96 이상(독 중앙~하단)",
-           HandMap.y(0.58f) >= 0.96f, String.format(Locale.ROOT, "y=%.3f", HandMap.y(0.58f)));
-        ok("카메라 55% → 화면 0.90 이상",
-           HandMap.y(0.55f) >= 0.90f, String.format(Locale.ROOT, "y=%.3f", HandMap.y(0.55f)));
-        ok("카메라 60% → 화면 바닥(1.0)",
-           HandMap.y(0.60f) >= 0.999f, String.format(Locale.ROOT, "y=%.3f", HandMap.y(0.62f)));
-        ok("카메라 꼭대기(10%) → 화면 0",
-           Math.abs(HandMap.y(0.10f)) < 1e-4f, String.format(Locale.ROOT, "y=%.3f", HandMap.y(0.10f)));
+        ok("카메라 69%(팔을 조금 내린 자세) → 화면 0.955 이상(독 끝)", HandMap.y(0.69f) >= 0.955f,
+           String.format(Locale.ROOT, "y=%.3f", HandMap.y(0.69f)));
+        ok("카메라 64% → 화면 0.86 이상(독 근처)", HandMap.y(0.64f) >= 0.86f,
+           String.format(Locale.ROOT, "y=%.3f", HandMap.y(0.64f)));
+        ok("카메라 74% → 화면 바닥(1.0)", HandMap.y(0.74f) >= 0.999f,
+           String.format(Locale.ROOT, "y=%.3f", HandMap.y(0.74f)));
+        ok("카메라 꼭대기(10%) → 화면 0", Math.abs(HandMap.y(0.10f)) < 1e-4f,
+           String.format(Locale.ROOT, "y=%.3f", HandMap.y(0.10f)));
         boolean mono = true;
         float prev = -1;
         for (int i = 0; i <= 1000; i++) {
@@ -138,14 +138,24 @@ public final class HandFeelTest {
             prev = o;
         }
         ok("세로 매핑이 단조 증가(위로 가면 위로)", mono, "");
-        // 손을 편하게 든 자세(카메라 35%)에서 화면 가운데~위쪽을 가리킬 수 있어야 해요
         ok("카메라 35% → 화면 0.28~0.36 (가운데 위쪽 조준 가능)",
            HandMap.y(0.35f) >= 0.28f && HandMap.y(0.35f) <= 0.36f,
            String.format(Locale.ROOT, "y=%.3f", HandMap.y(0.35f)));
-        // 화면 아래 1/4(0.75~0.96)은 카메라 51~58%에서 닿아요 = 팔을 조금만 내려도 됨
-        ok("화면 0.75~0.96 구간이 카메라 50~58% 안에 있음",
-           HandMap.y(0.50f) <= 0.76f && HandMap.y(0.58f) >= 0.96f,
-           String.format(Locale.ROOT, "0.50→%.2f, 0.58→%.2f", HandMap.y(0.50f), HandMap.y(0.58f)));
+        // 🪜 (v1.0.16) 아래쪽 기울기가 예전(4.3배)의 절반 수준으로 고르게 폈는지
+        float maxSlope = 0, minSlope = 99;
+        for (int i = 1; i < HandMap.Y_IN.length; i++) {
+            if (HandMap.Y_IN[i] < 0.40f) continue;
+            if (i == HandMap.Y_IN.length - 1) continue;   // 마지막 한 칸은 바닥에 부드럽게 앉는 구간
+            float sl = (HandMap.Y_OUT[i] - HandMap.Y_OUT[i - 1]) / (HandMap.Y_IN[i] - HandMap.Y_IN[i - 1]);
+            maxSlope = Math.max(maxSlope, sl); minSlope = Math.min(minSlope, sl);
+        }
+        ok("아래쪽 기울기 최대 2.3배 이하 (예전 4.3배 → 절반)", maxSlope <= 2.3f,
+           String.format(Locale.ROOT, "최대 %.2f배", maxSlope));
+        ok("아래쪽 기울기가 고르게 1.5~2.3배 (마지막 완만 구간 제외)", minSlope >= 1.5f,
+           String.format(Locale.ROOT, "최소 %.2f배", minSlope));
+        ok("화면 0.75~0.96 구간이 카메라 58~69% 안에 있음",
+           HandMap.y(0.58f) <= 0.76f && HandMap.y(0.69f) >= 0.96f,
+           String.format(Locale.ROOT, "0.58→%.2f, 0.69→%.2f", HandMap.y(0.58f), HandMap.y(0.69f)));
         // 🎚 속도를 느리게/빠르게 두어도 화면 바닥은 여전히 닿아야 해요 (속도는 매핑 전에 적용)
         float[] speeds = {0.7f, 1.0f, 1.35f, 2.5f};
         StringBuilder sp = new StringBuilder();
@@ -156,21 +166,21 @@ public final class HandFeelTest {
                 float v = i / 1000f;
                 if (HandMap.y(v, s, 1.03f, false) >= 0.999f) { need = v; break; }
             }
-            if (need < 0 || need > 0.68f) allReach = false;
+            if (need < 0 || need > 0.86f) allReach = false;
             sp.append(String.format(Locale.ROOT, "%.2f배:%.0f%% ", s, need * 100));
         }
-        ok("속도 0.7~2.5배 어디서도 카메라 68% 안에서 화면 바닥 도달", allReach, sp.toString().trim());
+        ok("속도 0.7~2.5배 어디서도 카메라 86% 안에서 화면 바닥 도달", allReach, sp.toString().trim());
         ok("속도 1.0배 · 화면 돌리기(감도 1.10)에서도 바닥 도달",
-           HandMap.y(0.60f, 1f, 1.10f, false) >= 0.999f,
-           String.format(Locale.ROOT, "%.3f", HandMap.y(0.60f, 1f, 1.10f, false)));
-        // 하단 독(0.88~0.96)을 겨냥하는 카메라 위치가 55~58%로 넉넉해요
+           HandMap.y(0.74f, 1f, 1.10f, false) >= 0.999f,
+           String.format(Locale.ROOT, "%.3f", HandMap.y(0.74f, 1f, 1.10f, false)));
+        // 하단 독(0.88~0.96)을 겨냥하는 카메라 위치가 64~69%로 넉넉해요
         float lo = -1, hi = -1;
         for (int i = 300; i <= 800; i++) {
             float v = i / 1000f;
             if (lo < 0 && HandMap.y(v) >= 0.88f) lo = v;
             if (hi < 0 && HandMap.y(v) >= 0.96f) hi = v;
         }
-        ok("독(0.88)에 닿는 카메라 위치 ≤ 54%", lo >= 0f && lo <= 0.545f,
+        ok("독(0.88)에 닿는 카메라 위치 ≤ 65%", lo >= 0f && lo <= 0.65f,
            String.format(Locale.ROOT, "카메라 %.0f%%에서 독, %.0f%%에서 바닥", lo * 100, hi * 100));
     }
 
@@ -557,7 +567,7 @@ public final class HandFeelTest {
         float thx = HandMap.thumbX(s), thy = HandMap.thumbY(s);
         float rawX = HandMap.x(thx), rawY = HandMap.y(thy);
         ok("엄지를 그대로 비추면 아래·안쪽으로 처져요 (보정 전)",
-           rawY >= 0.74f && Math.hypot(rawX - 0.5f, rawY - 0.5f) >= 0.20f,
+           rawY >= 0.62f && Math.hypot(rawX - 0.5f, rawY - 0.5f) >= 0.14f,
            String.format(Locale.ROOT, "화면 (%.2f, %.2f)", rawX, rawY));
         a.update(s, thx, thy, PinchGate.pair(s, 4, 8, palmOf(s)), extIdx(s), false);
         ok("가리키는 자세를 보면 보정이 바로 켜져요",
@@ -685,7 +695,7 @@ public final class HandFeelTest {
         boolean inFrame = true, reach = true;
         StringBuilder sb = new StringBuilder();
         for (float[] f : fixes) {
-            float tL = 0.19f - f[0], tR = 0.81f - f[0], tT = 0.10f - f[1], tB = 0.60f - f[1];
+            float tL = 0.19f - f[0], tR = 0.81f - f[0], tT = 0.10f - f[1], tB = 0.74f - f[1];
             inFrame &= tL >= 0.02f && tR <= 0.98f && tT >= 0.02f && tB <= 0.98f;   // 엄지가 화면(카메라) 안에 있나
             reach &= HandMap.x(HandMap.aim(tL, f[0])) <= 0.001f && HandMap.x(HandMap.aim(tR, f[0])) >= 0.999f
                   && HandMap.y(HandMap.aim(tT, f[1])) <= 0.001f && HandMap.y(HandMap.aim(tB, f[1])) >= 0.999f;
@@ -780,7 +790,7 @@ public final class HandFeelTest {
     private static void deepSteady() {
         StringBuilder sb = new StringBuilder();
         boolean better = true, calm = true;
-        for (float y0 : new float[]{0.54f, 0.56f, 0.58f}) {
+        for (float y0 : new float[]{0.64f, 0.66f, 0.69f}) {
             float[] p2p = new float[2];
             for (int mode = 0; mode < 2; mode++) {               // 0 = 보통(v1.0.13) · 1 = 하단 보강
                 CursorFilter f = new CursorFilter(1.05f, 10.0f);

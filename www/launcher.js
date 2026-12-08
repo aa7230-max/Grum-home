@@ -4683,7 +4683,9 @@
     },
     setEnabled(on) {
       this.on = !!on;
-      if (!this.on) { this.rocks.length = 0; this.streaks.length = 0; this.sparks.length = 0; this.flashes.length = 0; this.planets.length = 0; this.stop(); }
+      if (!this.on) { this.rocks.length = 0; this.streaks.length = 0; this.sparks.length = 0; this.flashes.length = 0; this.planets.length = 0;
+        try { PHY.flush(); } catch (e) { }            // 🧹 블랙홀·공전 입자까지 비워 잔상 0
+        this.stop(); }
       else { this.clear(); this.seed(); this.start(); }
     },
     /* 차분한 우주 · 소수 정예: 폰 1개, 큰 화면 2개. 크고 또렷하게 떠다녀요.
@@ -5509,16 +5511,16 @@
       this.cool = performance.now();
       this.holes_made++;
       this.lastSpawn = performance.now();
-      // 주변 먼지를 한 번에 끌어 모아요 (가벼운 방사형 별가루)
-      for (let i = 0; i < 78; i++) this.mkDust(h, true);
+      // 🕳 (v1.0.16) 주변 먼지를 예전의 1/4로만 끌어 모아요 — 궤도 입자가 많아 어지럽고 잔상처럼 보였어요
+      for (let i = 0; i < 18; i++) this.mkDust(h, true);
       this.waves.push({ x, y, t: 0, life: .7, power: .55, color: 'cyan' });
       try { if (window.Native && Native.haptic) Native.haptic(2); } catch (err) { }
       return h;
     },
     mkDust(h, far) {
-      if (this.dust.length > 150) return;
+      if (this.dust.length > 46) return;   // 🕳 (v1.0.16) 150 → 46: 소수 정예만
       const a = Math.random() * 6.2832;
-      const d = h.r * (far ? 1.5 + Math.random() * 2.6 : 2.2 + Math.random() * 1.8);
+      const d = h.r * (far ? 1.4 + Math.random() * 1.9 : 2.0 + Math.random() * 1.4);
       this.dust.push({
         h, a, d, r: .6 + Math.random() * 1.5,
         sp: 1.5 + Math.random() * 1.5,
@@ -5567,7 +5569,7 @@
         if (this.pdown && Math.hypot(this.pos.x - h.x, this.pos.y - h.y) < 180) h.life = Math.max(h.life, .9);
         h.life -= dt;
         // 가끔 새 먼지가 성긴 곳에서 빨려 들어와요
-        if (Math.random() < dt * 26) this.mkDust(h, false);
+        if (Math.random() < dt * 7) this.mkDust(h, false);   // v1.0.16: 26 → 7 (성기게, 깔끔하게)
         // 운석을 중력으로 끌어요 (나선으로 휘도록 접선 성분도 조금)
         for (const rk of FX.rocks) {
           if (rk.dead) continue;
@@ -5585,7 +5587,7 @@
             try { if (ARC.on) ARC.goal(h, rk); } catch (e) { }   // 🕳️ GOAL! (놀이 고정 중에만 점수)
             // 사건의 지평선 '테두리'에서 불똥이 튀어요 (검은 원 안에 흰 고리가 생기지 않게)
             const ea = Math.atan2(rk.y - h.y, rk.x - h.x);
-            for (let i = 0; i < 6; i++) FX.spark(h.x + Math.cos(ea) * h.r * .96, h.y + Math.sin(ea) * h.r * .72,
+            for (let i = 0; i < 3; i++) FX.spark(h.x + Math.cos(ea) * h.r * .96, h.y + Math.sin(ea) * h.r * .72,
                 Math.cos(ea) * .6 + fxRand(-1, 1), Math.sin(ea) * .6 + fxRand(-1, 1), 'fire', fxRand(50, 130));
           }
         }
@@ -5614,7 +5616,7 @@
           if (p.d <= h.r * .98) {
             p.d = -1;
             h.absorbed++; this.eaten++;
-            if (Math.random() < .32) {
+            if (Math.random() < .18) {   // v1.0.16: .32 → .18 (불똥도 줄여요)
               const ea = p.a;
               FX.spark(h.x + Math.cos(ea) * h.r * .98, h.y + Math.sin(ea) * h.r * .74,
                 Math.cos(ea + 1.4) * .5, Math.sin(ea + 1.4) * .5, 'fire', fxRand(40, 90));
@@ -5719,16 +5721,14 @@
       this.cost = this.cost ? this.cost * .9 + (performance.now() - t0) * .1 : (performance.now() - t0);
     },
 
-    /* 블랙홀이 사라질 때: 남은 먼지·운석을 사방으로 흩뿌리고 작은 충격파 */
+    /* 블랙홀이 사라질 때: 남은 먼지를 **즉시 버리고** 작은 충격파만 남겨요 (v1.0.16: 잔상 0)
+       예전에는 먼지를 바깥으로 튕겨 불꽃으로 바꿨어요 — 그 꼬리 입자가 배경에 오래 남아
+       '블랙홀이 사라진 뒤에도 주변이 계속 도는' 것처럼 보였어요. */
     collapse(h) {
       this.waves.push({ x: h.x, y: h.y, t: 0, life: .85, power: 1.0, color: 'amber' });
-      for (const p of this.dust) {
-        if (p.h !== h) continue;
-        const a = p.a, sp = 120 + Math.random() * 260;
-        const x = h.x + Math.cos(a) * p.d, y = h.y + Math.sin(a) * p.d * .55;
-        FX.spark(x, y, Math.cos(a), Math.sin(a), 'dust', sp);
-        p.d = -1;
-      }
+      // 공전·흡수 입자는 **그 자리에서 끝**이에요 (재생·잔상 없음)
+      this.dust = this.dust.filter(p => p.h !== h);
+      h.dust = 0;
       for (const rk of FX.rocks) {
         const dx = rk.x - h.x, dy = rk.y - h.y, d = Math.hypot(dx, dy) || 1;
         if (d > h.r * 7) continue;
@@ -5739,6 +5739,15 @@
       try { if (window.Native && Native.haptic) Native.haptic(1); } catch (err) { }
     },
 
+    /** 🧹 (v1.0.16) 블랙홀·공전 입자·충격파를 한 번에 비워요 (잠금 해제·화면 끌 때 잔상 0) */
+    flush() {
+      this.dust.length = 0;
+      this.holes.length = 0;
+      this.waves.length = 0;
+      try { if (this.gw) this.gw.length = 0; } catch (e) { }
+      return this;
+    },
+
     /* 🕳🕳💥 초신성: 블랙홀 두 개가 만나면 하나로 터져요 (화면 흔들림 + 크게 퍼지는 빛) */
     supernova(a, b) {
       if (!a || !b || a.dead || b.dead) return;
@@ -5747,6 +5756,7 @@
       a.dead = b.dead = true;
       this.supernovae = (this.supernovae || 0) + 1;
       this.holes = this.holes.filter(h => h !== a && h !== b);
+      this.dust = this.dust.filter(p => p.h !== a && p.h !== b);   // 🧹 공전 입자도 즉시 비움 (v1.0.16)
       FX.shake(1.25);
       FX.boom(x, y, R * 2.6);
       this.waves.push({ x, y, t: 0, life: 1.15, power: 1.55, color: 'white' });
@@ -5826,8 +5836,10 @@
       if (this.dust.length) {
         g.save(); g.globalCompositeOperation = 'lighter';
         const tone = ['rgba(255,214,150,', 'rgba(255,246,226,', 'rgba(140,236,255,'];
-        for (const p of this.dust) {
-          const h = p.h;
+      for (let i = 0; i < this.dust.length; i++) {
+        const p = this.dust[i];
+        if (!p || !p.h || p.h.dead || p.h.life <= 0 || p.d <= 0) continue;   // 🧹 죽은 블랙홀의 입자는 그리지 않아요
+        const h = p.h;
           const k = Math.max(0, Math.min(1, h.r / p.d));
           if (p.d <= 0) continue;
           const x = h.x + Math.cos(p.a) * p.d, y = h.y + Math.sin(p.a) * p.d * (0.55 + 0.3 * k);
@@ -6012,13 +6024,13 @@
       g.fillStyle = h.grad.halo;
       g.beginPath(); g.arc(0, 0, r * 3.1, 0, 6.283); g.fill();
       g.translate(-x, -y);
-      // 강착원반: 살짝 기울어진 타원 고리 3겹이 서로 다른 속도로 돌아요 (조각 수는 적게)
+      // 강착원반: 살짝 기울어진 타원 고리 3겹이 서로 다른 속도로 돌아요 (조각 18 → 12: 더 깔끔하고 가볍게, v1.0.16)
       const spins = [[1.72, 'rgba(255,196,120,', 2.2, .55], [1.40, 'rgba(255,150,90,', 3.1, .62], [1.12, 'rgba(190,246,255,', 4.4, .8]];
       for (const [k, col, spd, al] of spins) {
         g.save(); g.translate(x, y); g.rotate(0.28);
-        for (let seg = 0; seg < 18; seg++) {
-          const a0 = (seg / 18) * 6.2832 + h.ph * spd * .1;
-          const a1 = a0 + 6.2832 / 18 * .82;
+        for (let seg = 0; seg < 12; seg++) {
+          const a0 = (seg / 12) * 6.2832 + h.ph * spd * .1;
+          const a1 = a0 + 6.2832 / 12 * .82;
           const hot = 0.55 + 0.45 * Math.sin(seg * 1.7 + h.ph * 2.1);
           g.strokeStyle = col + (al * hot) + ')';
           g.lineWidth = Math.max(1.4, r * .15 * (1.2 - k + .3));
@@ -6413,6 +6425,8 @@
     try { if (DRW.peeking) { DRW.peeking = false; drwClose(); } } catch (e) { }
     try { if (S.view === 'drawer') showView('home'); } catch (e) { }
     try { ARC.toggle(on); } catch (e) { console.error('[구름 홈] 아케이드', e); }
+    // 🧹 (v1.0.16) 잠금을 풀면 블랙홀·공전 입자·충격파를 **즉시 비워** 잔상이 남지 않게 해요
+    if (!on) { try { PHY.flush(); FX.clear(); } catch (e) { } }
     try { if (window.Native && Native.haptic) Native.haptic(1); } catch (e) { }
     try { toast(on ? '🔒 화면 고정 — 아래를 좌우로 밀어 운석을 받아쳐요' : '🔓 화면 고정 풀었어요'); } catch (e) { }
   }
@@ -6661,6 +6675,24 @@
         } catch (e) { toast('바꾸지 못했어요'); }
       });
       if (OV) read();
+    }
+    // ✋ (v1.0.16) 내 손 3초 맞춤 — 편 손 1초 → 주먹 1초 → 엄지·검지 1초
+    const cs = $('calseg');
+    if (cs) {
+      cs.querySelectorAll('button').forEach(b => b.onclick = async () => {
+        if (!OV || !OV.handCalib) return toast('폰 앱에서 맞출 수 있어요');
+        if (b.dataset.c === '0') {
+          try { await OV.handTune({ calReset: true }); } catch (e) { }
+          try { const r = await OV.handCalib({ start: false }); toast((r && r.cal) || '기본값으로 돌렸어요'); } catch (e) { toast('기본값으로 돌렸어요'); }
+          return;
+        }
+        try {
+          const r = await OV.handCalib({ start: true });
+          if (!r || !r.ok) { toast('✋ 손 조작을 먼저 켜 주세요'); return; }
+          toast('✋ 3초 맞춤 시작 — ①편 손 ②주먹 ③엄지·검지');
+          $('sheet').classList.add('hidden');   // 손이 보이도록 설정 창을 잠깐 닫아요
+        } catch (e) { toast('맞춤을 시작하지 못했어요'); }
+      });
     }
     // ☁️ 구름 앱(대화·목소리)이 깔려 있는지 + 📲 이 앱(구름 홈)의 새 판 확인
     const cfState = $('cloverstate');

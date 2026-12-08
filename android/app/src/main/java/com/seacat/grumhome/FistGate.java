@@ -34,6 +34,17 @@ final class FistGate {
 
     private final float[] curl = {Float.NaN, Float.NaN, Float.NaN, Float.NaN};   // 검지·중지·약지·소지
     private final boolean[] fold = new boolean[4];
+    /** ✋ 내 손 3초 맞춤으로 바뀌는 개인 문턱 (기본값 = 위의 상수: 맞춤을 안 하면 그대로예요) */
+    private float tight = CURL_TIGHT, loose = CURL_LOOSE;
+
+    /** 개인화 문턱 (HandCal). 범위를 벗어난 값은 기본값으로 돌려요 */
+    void setPersonal(float tightIn, float looseIn) {
+        tight = (tightIn < 0.50f || tightIn > 0.90f) ? CURL_TIGHT : tightIn;
+        loose = (looseIn <= tight || looseIn > 0.95f) ? Math.min(0.95f, tight + 0.10f) : looseIn;
+    }
+
+    float tight() { return tight; }
+    float loose() { return loose; }
 
     void reset() {
         for (int i = 0; i < 4; i++) { curl[i] = Float.NaN; fold[i] = false; }
@@ -44,7 +55,7 @@ final class FistGate {
         for (int i = 0; i < 4; i++) {
             float r = curlOf(s, tipOf(i));
             curl[i] = Float.isNaN(curl[i]) ? r : curl[i] + (r - curl[i]) * 0.55f;
-            fold[i] = curl[i] < (fold[i] ? CURL_LOOSE : CURL_TIGHT);
+            fold[i] = curl[i] < (fold[i] ? loose : tight);
         }
     }
 

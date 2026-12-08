@@ -102,6 +102,22 @@ public class GrumOverlayPlugin extends Plugin {
         o.put("on", OverlayService.handOn());
         o.put("rear", getContext().getSharedPreferences("grum_overlay", Context.MODE_PRIVATE).getBoolean("hand_cam_rear", false));
         o.put("accessibility", GrumAgentService.isOn());
+        o.put("calibrating", OverlayService.handCalibrating());
+        o.put("cal", OverlayService.handCalSummary());
+        call.resolve(o);
+    }
+
+    /** ✋ (v1.0.16) 내 손 3초 맞춤 시작 — 손 조작이 켜져 있을 때만 (편 손 1초 → 주먹 1초 → 엄지·검지 1초) */
+    @PluginMethod
+    public void handCalib(PluginCall call) {
+        JSObject o = new JSObject();
+        boolean start = Boolean.TRUE.equals(call.getBoolean("start", true));
+        boolean was = OverlayService.handCalibrating();
+        boolean ok = start ? OverlayService.startHandCalibration() : was;
+        o.put("ok", ok || was);
+        o.put("calibrating", OverlayService.handCalibrating());
+        o.put("cal", OverlayService.handCalSummary());
+        if (!ok && !was) o.put("why", "off");
         call.resolve(o);
     }
 
@@ -124,6 +140,7 @@ public class GrumOverlayPlugin extends Plugin {
         if (call.hasOption("flipY")) e.putBoolean("hand_flip_y", Boolean.TRUE.equals(call.getBoolean("flipY", false)));
         if (call.hasOption("speed")) e.putFloat("hand_speed", Math.max(0.3f, Math.min(3f, call.getFloat("speed", 1f))));
         if (call.hasOption("quick")) e.putInt("hand_click", Math.max(0, Math.min(2, call.getInt("quick", 0))));
+        if (call.hasOption("calReset")) e.putString("hand_cal", "");   // ✋ 내 손 맞춤을 기본값으로
         e.apply();
         OverlayService.applyHandTuning();
         JSObject o = new JSObject();

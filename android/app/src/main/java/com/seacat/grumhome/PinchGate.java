@@ -40,7 +40,14 @@ final class PinchGate {
     static final float INDEX_SEP = 0.42f;
 
     private final int a, b;
-    private final float onD, offD, sureD;
+    private float onD, offD, sureD;
+    /** ✋ 내 손 3초 맞춤으로 바뀌는 개인 문턱 (기본값 = 위의 상수) */
+    void setPersonal(float onIn, float offIn, float sureIn) {
+        onD = (onIn < 0.12f || onIn > 0.40f) ? ON : onIn;
+        offD = (offIn <= onD || offIn > 0.60f) ? Math.min(0.60f, onD * 1.6f) : offIn;
+        sureD = (sureIn <= offD || sureIn > 0.85f) ? Math.min(0.85f, offD * 1.4f) : sureIn;
+    }
+    float onD() { return onD; }
     private float palm = Float.NaN;
     private float dS = Float.NaN;
     private float dRaw = Float.NaN;
@@ -93,9 +100,14 @@ final class PinchGate {
             //   한 프레임만 스치는 잡음(그림자·가려짐)에는 반응하지 않아요.
             // 평균(dS)과 이번 프레임 실제 거리(dRaw)가 모두 문턱 아래로 두 프레임(약 0.07초) 이어져야 붙어요.
             //   단단히 붙은 접촉(문턱의 절반 아래)은 이 프레임에서 바로 인정해요.
+            // ✋ (v1.0.16) 클릭은 **1프레임**이면 인정해요: 예전엔 두 프레임(0.07초)을 기다려
+            //   '누르자마자 반응'이 안 됐어요. 손끝이 붙는 순간 dRaw 가 확 떨어지므로 한 프레임으로 충분하고,
+            //   히스테리시스(떼는 문턱 OFF)가 깜빡임을 막아요.
             boolean near = dS < onD && dRaw < onD;
             if (near) parkFrames++; else parkFrames = 0;
-            if (near && (parkFrames >= 2 || dRaw < onD * 0.50f)) {
+            //   · 단단히 붙은 접촉(문턱의 60% 아래)은 **1프레임**이면 바로 (누르자마자 반응)
+            //     · 문턱 근처의 애매한 접촉은 세 프레임(약 0.1초)을 봐요 (손떨림 한두 프레임으로 헛클릭이 새지 않게)
+            if (near && (parkFrames >= 3 || dRaw < onD * 0.60f)) {
                 on = true; justOn = true; relFrames = 0;
             }
         } else {

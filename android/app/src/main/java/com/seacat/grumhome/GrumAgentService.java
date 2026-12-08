@@ -751,6 +751,10 @@ public class GrumAgentService extends AccessibilityService {
     // ✋ 실시간 끌기: 손가락을 대고(0) → 손 따라 옮기고(1) → 떼기(2). 앞 조각이 끝나야 다음 조각을 이어 붙여요(안드로이드 규칙)
     private android.accessibilityservice.GestureDescription.StrokeDescription dragStroke;
     private float dragLX, dragLY, dragPX = Float.NaN, dragPY; private boolean dragBusy = false, dragEndWanted = false;
+    /** 📏 (v1.0.16) 끌기 시작 자리 — 한 번 끌기에서 스크롤은 화면 높이의 2/3까지만 */
+    private float dragSX, dragSY;
+    /** 🔍 공중 조그 스크롤의 '한 번에 2/3' 예산 (px, 조용하면 풀려요) */
+    private float jogUsed = 0; private long jogAt = 0;
     private float dragVX = 0, dragVY = 0, dragW = 0, dragH = 0; private long dragVAt = 0;
     static String handDragLive(int phase, float nx, float ny, float vx, float vy) {
         GrumAgentService s = live;
@@ -770,6 +774,7 @@ public class GrumAgentService extends AccessibilityService {
                 s.dragVX = 0; s.dragVY = 0; s.dragVAt = 0;
                 android.graphics.Path p = new android.graphics.Path(); p.moveTo(x, y); p.lineTo(x + 0.5f, y);
                 s.dragLX = x + 0.5f; s.dragLY = y;
+                s.dragSX = x; s.dragSY = y;
                 s.dragStroke = new android.accessibilityservice.GestureDescription.StrokeDescription(p, 0, 40, true);
                 s.dragSend();
                 if (s.dragStroke == null) return "화면을 못 눌렀어 · 접근성(구름이 대신 눌러 주기)을 껐다 켜 봐";
@@ -809,6 +814,12 @@ public class GrumAgentService extends AccessibilityService {
                 }
             }
         }
+        // 📏 (v1.0.16) 한 번의 끌기에서도 세로 스크롤은 화면 높이의 2/3를 넘지 않게 (관성까지 합친 끝점)
+        if (dragH > 0) {
+            float dyN = (ty - dragSY) / dragH;
+            float dyC = ScrollCap.clamp(dyN);
+            if (dyC != dyN) ty = dragSY + dyC * dragH;
+        }
         android.graphics.Path p = new android.graphics.Path(); p.moveTo(dragLX, dragLY); p.lineTo(tx, ty);
         dragLX = tx; dragLY = ty; dragPX = Float.NaN;
         try { dragStroke = dragStroke.continueStroke(p, 0, dur, !end); } catch (Exception e) { dragStroke = null; return; }
@@ -829,6 +840,76 @@ public class GrumAgentService extends AccessibilityService {
         if (!ok) { dragBusy = false; dragStroke = null; }
     }
     private static float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+
+    /**
+     * 🔍 (v1.0.16) 양손 핀치 줌: 두 손을 벌리면 확대, 오므리면 축소.
+     * 두 손가락(두 개의 획)을 동시에 그려 안드로이드에 '핀치'로 전달해요.
+     * @param dir +1 = 확대(핀치 아웃), -1 = 축소(핀치 인)
+     */
+    static String handPinchZoom(int dir) {
+        GrumAgentService s = live;
+        if (s == null) return "접근성에서 '구름이 대신 눌러 주기'를 켜 줘";
+        if (Build.VERSION.SDK_INT < 26) return "이 폰에서는 두 손가락 제스처가 안 돼요";
+        try {
+            android.util.DisplayMetrics dm = s.dm();
+            float cx = dm.widthPixels * 0.5f, cy = dm.heightPixels * 0.5f;
+            float min = Math.min(dm.widthPixels, dm.heightPixels);
+            float near = min * 0.10f, far = min * 0.34f;
+            float x0 = dir > 0 ? near : far, x1 = dir > 0 ? far : near;
+            // ✋ 카드·결제·비밀번호 화면에서는 건드리지 않아요
+            try {
+                AccessibilityNodeInfo root = s.getRootInActiveWindow();
+                if (root != null && s.looksSensitive(root)) return "이 화면(결제·비밀번호)은 zoom 하지 않을게";
+            } catch (Throwable ignored) { }
+            android.graphics.Path a = new android.graphics.Path();
+            a.moveTo(cx - x0, cy); a.lineTo(cx - x1, cy);
+            android.graphics.Path b = new android.graphics.Path();
+            b.moveTo(cx + x0, cy); b.lineTo(cx + x1, cy);
+            android.accessibilityservice.GestureDescription g = new android.accessibilityservice.GestureDescription.Builder()
+                .addStroke(new android.accessibilityservice.GestureDescription.StrokeDescription(a, 0, 260))
+                .addStroke(new android.accessibilityservice.GestureDescription.StrokeDescription(b, 0, 260))
+                .build();
+            s.markInjected(500);
+            return s.dispatchGesture(g, null, null) ? "" : "두 손가락 제스처를 넣지 못했어";
+        } catch (Exception e) { return "zoom 실패: " + e.getMessage(); }
+    }
+
+    /**
+     * 🔍 (v1.0.16) 공중 조그 스크롤: 한 걸음 = 화면 높이의 30%를 부드럽게 밀어요.
+     * 한 번에(멈추지 않고) 밀 수 있는 양은 2/3까지만 — 0.9초 쉬면 다시 새로 시작해요.
+     * @param dir +1 = 아래로(다음 내용), -1 = 위로(이전 내용)
+     */
+    static String handScrollJog(int dir) {
+        GrumAgentService s = live;
+        if (s == null) return "접근성에서 '구름이 대신 눌러 주세요'를 켜 줘";
+        if (Build.VERSION.SDK_INT < 26) return "이 폰에서는 스크롤 제스처가 안 돼요";
+        try {
+            android.util.DisplayMetrics dm = s.dm();
+            long now = android.os.SystemClock.uptimeMillis();
+            if (now - s.jogAt > 900) s.jogUsed = 0;          // 잠시 멈췄다면 다시 새로
+            float step = dm.heightPixels * 0.30f;
+            float cap = dm.heightPixels * ScrollCap.CAP;
+            if (s.jogUsed + step > cap + 1) return "";       // 2/3를 넘지 않아요 (조용히 멈춤)
+            s.jogUsed += step; s.jogAt = now;
+            float cx = dm.widthPixels * 0.5f, y0 = dm.heightPixels * 0.55f;
+            float y1 = y0 - step * (dir > 0 ? 1 : -1);
+            if (y1 < safeTopPx(s) + 8) y1 = safeTopPx(s) + 8;
+            if (y1 > dm.heightPixels - 8) y1 = dm.heightPixels - 8;
+            android.graphics.Path p = new android.graphics.Path(); p.moveTo(cx, y0); p.lineTo(cx, y1);
+            android.accessibilityservice.GestureDescription g = new android.accessibilityservice.GestureDescription.Builder()
+                .addStroke(new android.accessibilityservice.GestureDescription.StrokeDescription(p, 0, 190)).build();
+            s.markInjected(300);
+            return s.dispatchGesture(g, null, null) ? "" : "스크롤 제스처를 넣지 못했어";
+        } catch (Exception e) { return "스크롤 오류: " + e.getMessage(); }
+    }
+
+    /** 화면 크기 (여러 곳에서 씨요) */
+    private android.util.DisplayMetrics dm() {
+        android.util.DisplayMetrics d = new android.util.DisplayMetrics();
+        try { ((android.view.WindowManager) getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(d); } catch (Throwable ignored) { }
+        if (d.widthPixels <= 0) { d.widthPixels = 1080; d.heightPixels = 2400; }
+        return d;
+    }
 
     /** ✊ 클릭이 취소됐을 때: 잠깐 뒤에 한 번 더 누르고, 그래도 안 되면 그 자리의 단추를 접근성으로 직접 눌러요 */
     private static void retryTap(final android.accessibilityservice.GestureDescription g, final float x, final float y, final String kind) {

@@ -5,10 +5,8 @@ package com.seacat.grumhome;
  *
  * v1.0.13: 커서의 기준점(체크포인트)이 **검지 끝(#8) → 엄지**로 옮겨갔어요.
  * - 검지는 엄지에 대려고 굽히거나 주먹을 쥐면 안쪽·아래로 말려서 커서가 같이 쏠렸어요.
- *   (그래서 클릭할 때마다 커서가 아래로 밀려 자리를 잃었어요)
  * - 엄지는 그때도 거의 제자리예요 → **엄지로 겨냥한 자리에서** 검지를 붙이거나 주먹을 쥐어도 커서가 안 움직여요.
- * - 체크포인트 = 엄지 끝(#4) 0.65 + 엄지 관절(#3) 0.35. 끝만 쓰면 엄지를 살짝 말 때 흔들리고,
- *   관절을 35% 섞으면 손가락이 오므라들어도 점이 덜 튀어요.
+ * - 체크포인트 = 엄지 끝(#4) 0.65 + 엄지 관절(#3) 0.35.
  *
  * 🎯 엄지는 검지보다 해부학적으로 **아래(+y)·안쪽**에 있어요. 그래서 엄지 좌표를 그대로 화면에 비추면
  *   커서가 실제로 가리키는 자리보다 아래로 처져요. {@link #aim} 의 **보정(aim fix)** 이 그 차이를 되돌려요:
@@ -16,21 +14,24 @@ package com.seacat.grumhome;
  *     검지를 굽히거나 주먹을 쥐면 그 값 그대로 **얼려** 둬요 → 클릭하는 동안 커서 이탈 0.
  *   · 보정 크기는 {@link #AIM_FIX_MAX}(카메라의 22%)로 묶어 한쪽으로 쏠려 반대쪽 끝에 못 닿는 일이 없게 해요.
  *   · 가운데(0.5)는 그대로 0.5라, 편한 자세에서 가운데를 가리키면 커서도 화면 한가운데예요.
- *   · 보정은 한 프레임에 {@link #AIM_FIX_STEP}만큼만 움직여, 손을 옮길 때 커서가 천천히 흐르지 않아요.
  *
- * v1.0.12: 가로(X)도 세로처럼 '구간표'로 바꿨어요.
- * - 카메라 가로 **22%(0.22) → 화면 0.00, 78%(0.78) → 화면 1.00** 이에요.
- *   가운데는 기울기를 조금 눅여(≈1.6배) 정밀 조준이 살아 있고, 바깥 8%는 기울기를 올려(≈2.1배)
- *   맨 끝(가장자리 아이콘·독 끝)까지 여유롭게 닿아요. 0.22 밖은 화면 끝에 붙어 있어요(넘치지 않아요).
- * - 세로(Y)는 v1.0.11 그대로예요: 카메라 세로 **54%에서 화면 0.88(독), 56%에서 0.97, 58%에서 0.98, 60%에서 바닥(1.0)**.
- *   위쪽은 예전과 거의 같아요(카메라 35% ≈ 화면 30%). 조준 감각이 바뀌지 않아요.
+ * v1.0.12: 가로(X)도 세로처럼 '구간표'로 바꿨어요 (카메라 22% → 화면 0, 78% → 화면 1).
+ *
+ * v1.0.16: 세로(Y) 구간표를 **완만하게** 다시 그렸어요.
+ * - v1.0.15까지는 카메라 50%→72%, 53%→85%, 56%→96.5%로 아래쪽 기울기가 **4.3배**까지 치솟았어요.
+ *   그래서 손을 조금만 내려도 커서가 화면 아래로 '쏠' 하고 미끄러졌고, 그 구간에서 손떨림도 4배로 보였어요.
+ * - 이제 아래쪽 기울기를 **1.8~2.2배**로 고르게 폈어요(최대 2.2배 = 예전의 절반).
+ *   · 카메라 53% → 화면 0.64 · 59% → 0.76 · 64% → 0.87 · 69% → 0.96 · 74% → 바닥(1.0)
+ *   · 독(0.88)은 카메라 64.5%에서 닿아요 — 팔을 조금만 더 내리면 되고, 내리는 동안 커서가 덜 튀어요.
+ *
+ * 📱 (v1.0.16) 화면 비율 자동 ROI: 기기 모양에 따라 쓸 수 있는 카메라 범위를 조금씩 바꿔요.
+ *   · 좁고 긴 화면(폴드 접힘, aspect < 0.52): 세로를 넓게 / 가로는 좁게(작은 손 움직임으로 화면 폭)
+ *   · 보통 세로(0.52~0.72): 지금까지의 범위 그대로
+ *   · 폴드 펼침·정사각(0.72~1.18): 가로를 조금 좁게, 세로도 살짝 좁게
+ *   · 태블릿·폴드 가로(> 1.18): 넓은 가로를 세밀하게(가로 넓게) / 세로는 좁게(적게 내려도 바닥)
+ *   ROI 는 표의 입력 범위만 옮겨요(곡선 모양은 그대로) → 감각이 갑자기 바뀌지 않아요.
  *
  * 속도(🎯 느림/빠름)·좌우반전은 **매핑 전에** 적용해요: 느리게 두어도 손을 조금 더 옮기면 끝까지 닿아요.
- *
- * v1.0.14: 세로 구간표의 아래쪽 기울기(카메라 1% → 화면 3.8~4.3%)가 커서, 화면 하단에서는
- * 같은 손떨림·랜드마크 오차가 4배로 보여요. 표는 그대로 두고(독까지 닿아야 해요) 하단에서 커서를
- * 더 묵직하게 담는 쪽({@link CursorFilter#setDeep}·{@link AimFix})으로 정확도를 보강했어요.
- * {@link #DEEP_TOP} 아래로 내려갈수록 보강이 세져요.
  */
 final class HandMap {
     private HandMap() { }
@@ -39,22 +40,20 @@ final class HandMap {
     static final float THUMB_TIP_W = 0.65f, THUMB_IP_W = 0.35f;
     /** 가리키던 자리로 옮기는 보정의 최대 크기(카메라 비율) — 이보다 크면 보정을 잘라요 */
     static final float AIM_FIX_MAX = 0.22f;
-    /** 보정을 다시 잴 수 있는 '검지가 펴진 가리키는 자세' 문턱: 엄지-검지 거리(손바닥 크기 기준).
-     *  (0.70 = 손을 편 가리키기. 검지를 엄지 쪽으로 굽히기 시작하면 이 아래로 내려가 곧 얼어요) */
+    /** 보정을 다시 잴 수 있는 '검지가 펴진 가리키는 자세' 문턱: 엄지-검지 거리(손바닥 크기 기준). */
     static final float AIM_MIN_SEP = 0.70f;
-    /** 처음 한 번은 조금 더 너그럽게(0.55): 손을 반쯤 굽힌 자세로 켜도 보정이 0으로 남지 않아요.
-     *  이후 손을 펴고 움직이면 제자리로 천천히 다듬어져요. */
+    /** 처음 한 번은 조금 더 너그럽게(0.55) */
     static final float AIM_MIN_SEP_FIRST = 0.55f;
-    /** 보정이 한 프레임에 움직일 수 있는 최대 (카메라 비율) — 커서가 흐르지 않게 아주 느리게 */
+    /** 보정이 한 프레임에 움직일 수 있는 최대 (카메라 비율) */
     static final float AIM_FIX_STEP = 0.0007f;
 
     /** 가로 구간표: (속도·감도 적용 뒤) 카메라 x → 화면 x (단조 증가, 구간 사이는 직선) */
     static final float[] X_IN  = {0.19f, 0.22f, 0.30f, 0.38f, 0.50f, 0.62f, 0.70f, 0.78f, 0.81f};
     static final float[] X_OUT = {0.00f, 0.00f, 0.14f, 0.31f, 0.50f, 0.69f, 0.86f, 1.00f, 1.00f};
 
-    /** 세로 구간표: 카메라 y → 화면 y (단조 증가, 구간 사이는 직선) */
-    static final float[] Y_IN  = {0.10f, 0.22f, 0.32f, 0.40f, 0.46f, 0.50f, 0.53f, 0.56f, 0.60f, 0.72f};
-    static final float[] Y_OUT = {0.00f, 0.12f, 0.26f, 0.40f, 0.55f, 0.72f, 0.85f, 0.965f, 1.00f, 1.00f};
+    /** 세로 구간표: 카메라 y → 화면 y — v1.0.16에서 아래쪽을 완만하게 폈어요 */
+    static final float[] Y_IN  = {0.10f, 0.22f, 0.32f, 0.40f, 0.47f, 0.53f, 0.59f, 0.64f, 0.69f, 0.74f};
+    static final float[] Y_OUT = {0.00f, 0.12f, 0.26f, 0.40f, 0.53f, 0.64f, 0.76f, 0.87f, 0.96f, 1.00f};
 
     /** 하단 독이 있는지 확인할 때 쓰는 '바닥' 문턱 (화면 비율) */
     static final float DOCK_TOP = 0.88f;
@@ -70,6 +69,52 @@ final class HandMap {
 
     /** 예전 직선 가로 여백 (참고용 · 시험 스크립트가 '예전보다 넓어졌는지' 견줄 때 써요) */
     static final float PAD_X_OLD = 0.16f;
+
+    /* ───────── 📱 화면 비율 자동 ROI ───────── */
+
+    /** 쓸 카메라 범위(0~1). 기본값은 표의 입력 범위와 같아서 '보정 없음'이에요. */
+    static final class Roi {
+        final float x0, x1, y0, y1;
+        Roi(float x0in, float x1in, float y0in, float y1in) { x0 = x0in; x1 = x1in; y0 = y0in; y1 = y1in; }
+        float xw() { return x1 - x0; }
+        float yw() { return y1 - y0; }
+    }
+
+    /** 기본(보통 세로 폰): 표의 입력 범위 그대로 */
+    static final Roi ROI_DEFAULT = new Roi(X_IN[0], X_IN[X_IN.length - 1], Y_IN[0], Y_IN[Y_IN.length - 1]);
+    /** 좁고 긴 화면(Z 폴드 접힘): 세로를 넓게, 가로는 좁게 */
+    static final Roi ROI_NARROW = new Roi(0.23f, 0.77f, 0.08f, 0.76f);
+    /** 폴드 펼침·정사각: 가로를 조금 좁게 */
+    static final Roi ROI_SQUARE = new Roi(0.21f, 0.79f, 0.10f, 0.72f);
+    /** 태블릿·폴드 가로: 가로를 넓게(세밀), 세로는 좁게(적게 내려도 바닥) */
+    static final Roi ROI_WIDE = new Roi(0.16f, 0.84f, 0.12f, 0.69f);
+
+    /** 화면 가로/세로 비율로 기기 모양을 골라요 */
+    static Roi roiFor(float aspect) {
+        if (aspect <= 0f) return ROI_DEFAULT;
+        if (aspect < 0.52f) return ROI_NARROW;
+        if (aspect < 0.72f) return ROI_DEFAULT;
+        if (aspect <= 1.18f) return ROI_SQUARE;
+        return ROI_WIDE;
+    }
+
+    /** 기기 모양 이름 (안내·시험용) */
+    static String roiName(float aspect) {
+        if (aspect <= 0f) return "기본";
+        if (aspect < 0.52f) return "좁고 긴 화면";
+        if (aspect < 0.72f) return "보통 세로";
+        if (aspect <= 1.18f) return "펼친 화면";
+        return "가로 화면";
+    }
+
+    /** ROI 창 안의 값(0~1)을 표의 입력 범위(lo~hi)로 옮겨요 (창 밖은 끝에 붙어요) */
+    static float intoTable(float v, float a, float b, float lo, float hi) {
+        float t = (v - a) / Math.max(1e-4f, b - a);
+        t = clamp01(t);
+        return lo + t * (hi - lo);
+    }
+
+    /* ───────── 🖐️ 체크포인트 좌표 ───────── */
 
     /** 🖐️ 엄지 체크포인트 x (평활한 63칸 배열: 21점 × x,y,z) */
     static float thumbX(float[] s) { return s[4 * 3] * THUMB_TIP_W + s[3 * 3] * THUMB_IP_W; }
@@ -99,12 +144,14 @@ final class HandMap {
         return clamp01(cur + d);
     }
 
+    /* ───────── 🗺️ 매핑 ───────── */
+
     /** 커서 x: 가로 구간표를 직선으로 이어 읽어요 (0.22 → 0.00, 0.78 → 1.00) */
     static float x(float v) {
         return table(X_IN, X_OUT, v);
     }
 
-    /** 커서 y: 세로 구간표를 직선으로 이어 읽어요 (아래로 갈수록 기울기가 커져 팔을 편하게 들어도 바닥까지 닿아요) */
+    /** 커서 y: 세로 구간표를 직선으로 이어 읽어요 */
     static float y(float v) {
         return table(Y_IN, Y_OUT, v);
     }
@@ -124,15 +171,25 @@ final class HandMap {
     /**
      * 🎯 커서 속도·감도·반전까지 한 번에: 가운데(0.5)를 기준으로 손 움직임을 늘리거나 줄인 뒤 매핑해요.
      * 속도를 **매핑 전에** 적용하므로, 느리게(0.7배) 두어도 손을 조금 더 움직이면 화면 끝·독까지 그대로 닿아요.
-     * (매핑 뒤에 곱하면 느림 설정에서 화면 끝이 영영 닿지 않아요)
      */
     static float x(float v, float speed, float gain, boolean flip) {
-        float m = x(0.5f + (v - 0.5f) * speed * gain);
-        return flip ? 1f - m : m;
+        return x(v, speed, gain, flip, ROI_DEFAULT);
     }
 
     static float y(float v, float speed, float gain, boolean flip) {
-        float m = y(0.5f + (v - 0.5f) * speed * gain);
+        return y(v, speed, gain, flip, ROI_DEFAULT);
+    }
+
+    /** 📱 기기 모양(ROI)까지 반영한 매핑 */
+    static float x(float v, float speed, float gain, boolean flip, Roi roi) {
+        float t = 0.5f + (v - 0.5f) * speed * gain;
+        float m = x(intoTable(t, roi.x0, roi.x1, X_IN[0], X_IN[X_IN.length - 1]));
+        return flip ? 1f - m : m;
+    }
+
+    static float y(float v, float speed, float gain, boolean flip, Roi roi) {
+        float t = 0.5f + (v - 0.5f) * speed * gain;
+        float m = y(intoTable(t, roi.y0, roi.y1, Y_IN[0], Y_IN[Y_IN.length - 1]));
         return flip ? 1f - m : m;
     }
 

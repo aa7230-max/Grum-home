@@ -72,9 +72,29 @@ public class OverlayService extends Service {
         if (s.hand != null) {
             s.hand.setTuning(s.sp.getBoolean("hand_flip_x", false), s.sp.getBoolean("hand_flip_y", false), s.sp.getFloat("hand_speed", 1f));
             s.hand.setClickMode(s.sp.getInt("hand_click", 0));
+            s.hand.reloadCal();
         }
         if (s.mapPts != null) s.handMap(s.mapPts);
     }
+    /** ✋ (v1.0.16) ⚙ 설정의 「내 손 3초 맞춤」: 편 손 → 주먹 → 엄지·검지 */
+    static boolean startHandCalibration() {
+        OverlayService s = inst;
+        if (s == null || s.hand == null || !s.hand.isOn()) return false;
+        s.hand.startCalibration();
+        return true;
+    }
+
+    static boolean handCalibrating() {
+        OverlayService s = inst;
+        return s != null && s.hand != null && s.hand.isCalibrating();
+    }
+
+    static String handCalSummary() {
+        OverlayService s = inst;
+        if (s == null || s.hand == null) return "";
+        return s.hand.calSummary();
+    }
+
     /** HandSwipe 가 볼 때: 지금 받아쓰는 중인가 (✊ 주먹을 클릭 대신 '기다리기'로 넘겨요) */
     static boolean handDictating() {
         OverlayService s = inst;
@@ -222,6 +242,14 @@ public class OverlayService extends Service {
             }
             @Override public void onThumbDown() { h.post(OverlayService.this::handRecents); }
             @Override public void onRightClick(float x, float y) { h.post(() -> handRightClick(x, y)); }
+            @Override public void onScroll(int dir) {
+                // 🔍 공중 조그 스크롤 (한 걸음씩 부드럽게 · 2/3 상한)
+                h.post(() -> { String r = GrumAgentService.handScrollJog(dir); if (r != null && !r.isEmpty()) toast(r); });
+            }
+            @Override public void onZoom(int dir) {
+                // 🔍 양손 핀치 줌
+                h.post(() -> { String r = GrumAgentService.handPinchZoom(dir); if (r != null && !r.isEmpty()) toast(r); });
+            }
         };
     }
 
