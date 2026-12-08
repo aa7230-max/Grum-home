@@ -43,5 +43,20 @@ final class HandMap {
         return Y_OUT[Y_OUT.length - 1];
     }
 
+    /**
+     * 🎯 커서 속도·감도·반전까지 한 번에: 가운데(0.5)를 기준으로 손 움직임을 늘리거나 줄인 뒤 매핑해요.
+     * 속도를 **매핑 전에** 적용하므로, 느리게(0.7배) 두어도 손을 조금 더 내리면 화면 끝·독까지 그대로 닿아요.
+     * (매핑 뒤에 곱하면 느림 설정에서 화면 아래 12%가 영영 닿지 않아요)
+     */
+    static float x(float v, float speed, float gain, boolean flip) {
+        float m = x(0.5f + (v - 0.5f) * speed * gain);
+        return flip ? 1f - m : m;
+    }
+
+    static float y(float v, float speed, float gain, boolean flip) {
+        float m = y(0.5f + (v - 0.5f) * speed * gain);
+        return flip ? 1f - m : m;
+    }
+
     static float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 }

@@ -125,6 +125,23 @@ public final class HandFeelTest {
         ok("화면 0.75~0.96 구간이 카메라 50~58% 안에 있음",
            HandMap.y(0.50f) <= 0.76f && HandMap.y(0.58f) >= 0.96f,
            String.format(Locale.ROOT, "0.50→%.2f, 0.58→%.2f", HandMap.y(0.50f), HandMap.y(0.58f)));
+        // 🎚 속도를 느리게/빠르게 두어도 화면 바닥은 여전히 닿아야 해요 (속도는 매핑 전에 적용)
+        float[] speeds = {0.7f, 1.0f, 1.35f, 2.5f};
+        StringBuilder sp = new StringBuilder();
+        boolean allReach = true;
+        for (float s : speeds) {
+            float need = -1;
+            for (int i = 300; i <= 900; i++) {
+                float v = i / 1000f;
+                if (HandMap.y(v, s, 1.03f, false) >= 0.999f) { need = v; break; }
+            }
+            if (need < 0 || need > 0.68f) allReach = false;
+            sp.append(String.format(Locale.ROOT, "%.2f배:%.0f%% ", s, need * 100));
+        }
+        ok("속도 0.7~2.5배 어디서도 카메라 68% 안에서 화면 바닥 도달", allReach, sp.toString().trim());
+        ok("속도 1.0배 · 화면 돌리기(감도 1.10)에서도 바닥 도달",
+           HandMap.y(0.60f, 1f, 1.10f, false) >= 0.999f,
+           String.format(Locale.ROOT, "%.3f", HandMap.y(0.60f, 1f, 1.10f, false)));
         // 하단 독(0.88~0.96)을 겨냥하는 카메라 위치가 55~58%로 넉넉해요
         float lo = -1, hi = -1;
         for (int i = 300; i <= 800; i++) {

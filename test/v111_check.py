@@ -158,14 +158,15 @@ def main():
     checks = [
         # ① 묵직한 커서: 거르기를 '손 좌표'에서 (매핑 늘어남에 손떨림이 같이 커지지 않게)
         ("HandSwipe: 커서 거르기를 손 좌표에서(CursorFilter)", "CursorFilter fx = new CursorFilter" in hs),
-        ("HandSwipe: 매핑 뒤에 tune (거르기 → 매핑 순서)", "float sx = fx.f(rawX, now)" in hs and "tune(spanX(sx)" in hs),
+        ("HandSwipe: 거르기 → 매핑 순서", "float sx = fx.f(rawX, now)" in hs and "tune(sx, true)" in hs),
+        ("HandSwipe: 속도는 매핑 전에(느림에서도 독 도달)", "HandMap.y(v, speed, screenGain(), flipY)" in hs),
         ("HandSwipe: 묵직한 minCut 0.75/0.86", "bigScreen ? 0.86f : 0.75f" in hs),
         ("CursorFilter: 데드 밴드 0.6% · 정지 잠금", "static final float DEAD = 0.0060f" in cf and "REST_MS" in cf and "rest = true" in cf),
         ("CursorFilter: 벗어나는 문턱 1.6배(히스테리시스)", "DEAD * RELEASE" in cf),
         # ② 독 끝 도달
         ("HandMap: 세로 구간표", "static final float[] Y_IN" in hm and "static final float[] Y_OUT" in hm),
         ("HandMap: 56% → 0.965 (독 중앙~하단)", "0.965f" in hm and "0.56f" in hm and "0.60f" in hm),
-        ("HandSwipe: spanY 가 HandMap", "private static float spanY(float v) { return HandMap.y(v); }" in hs),
+        ("HandMap: 속도·감도·반전까지 한 번에 매핑", "static float y(float v, float speed, float gain, boolean flip)" in hm),
         ("HandSwipe: 예전 감마/무릎 상수 제거", "MAP_GAMMA_Y" not in hs and "REACH_KNEE" not in hs),
         ("Overlay: 커서 y 클램핑 없음(화면 끝까지)", "curLp.y = Math.round(y * (dm.heightPixels - 1)) - size / 2" in ov),
         ("Agent: 하단 독 자석 세로 여유 1.8배", "float vPad = bottomBand ? pad * 1.8f : pad;" in gas),

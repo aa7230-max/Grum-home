@@ -588,15 +588,12 @@ public class HandSwipe {
     // 🗺️ 커서 매핑 = HandMap (카메라 0~1 → 화면 0~1)
     //   v1.0.11: 세로를 구간표로 바꿔, 팔을 편하게 든 자세에서 손끝이 카메라 세로 54~60%만 내려와도
     //   화면 맨 아랫단(독 중앙~하단, 화면 0.96)까지 닿아요. 위쪽은 예전과 비슷해 조준 감각이 그대로예요.
-    private static float spanX(float v) { return HandMap.x(v); }
-    private static float spanY(float v) { return HandMap.y(v); }
     private static float clamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
     /** 화면이 넓으면(펼친 폴드) 조금 더 크게, 좁으면(접힌 바) 조금 더 곱게 움직여요 */
     private float screenGain() { return bigScreen ? 1.10f : 1.03f; }   // 1.0보다 조금 커야 매핑한 끝까지 실제 화면 끝에 닿아요
-    // 🎯 속도: 가운데(0.5)를 기준으로 움직인 거리를 늘리거나 줄여요
+    // 🎯 속도: 가운데(0.5)를 기준으로 움직인 거리를 늘리거나 줄여요 — **매핑 전에** 적용해 화면 끝·독 도달을 지켜요
     private float tune(float v, boolean xAxis) {
-        float t = clamp01(0.5f + (v - 0.5f) * speed * screenGain());
-        return (xAxis ? flipX : flipY) ? 1f - t : t;
+        return xAxis ? HandMap.x(v, speed, screenGain(), flipX) : HandMap.y(v, speed, screenGain(), flipY);
     }
 
     /** 📱 화면 크기·종횡비로 펼침/접힘을 알아채 커서 감도와 자석 반경을 맞춰요 (1초에 한 번만 확인) */
@@ -806,8 +803,8 @@ public class HandSwipe {
         float rawX = idxDown ? qx + pinOffX : ix, rawY = idxDown ? qy + pinOffY : iy;
         float sx = fx.f(rawX, now) + fx.lead(), sy = fy.f(rawY, now) + fy.lead();
         // 붙잡은 자리와 지금 자리의 차(pinDel)를 더해, 끌 때 커서가 튀지 않고 그 자리에서 이어져요
-        float nx = clamp01(tune(spanX(sx), true) + (idxDown ? pinDelX : 0f));
-        float ny = clamp01(tune(spanY(sy), false) + (idxDown ? pinDelY : 0f));
+        float nx = clamp01(tune(sx, true) + (idxDown ? pinDelX : 0f));
+        float ny = clamp01(tune(sy, false) + (idxDown ? pinDelY : 0f));
         boolean moving = Math.hypot(rawX - lastRx, rawY - lastRy) > 0.0025f;
         lastRx = rawX; lastRy = rawY;
         if (moving) lastMoveAt = now;
@@ -890,7 +887,7 @@ public class HandSwipe {
         if (grabbing && ready) {
             float pcx = (p.get(0).x() + p.get(5).x() + p.get(9).x() + p.get(13).x() + p.get(17).x()) / 5f;
             float pcy = (p.get(0).y() + p.get(5).y() + p.get(9).y() + p.get(13).y() + p.get(17).y()) / 5f;
-            float gpx = tune(spanX(pcx), true), gpy = tune(spanY(pcy), false);
+            float gpx = tune(pcx, true), gpy = tune(pcy, false);
             // 손목 각도(손목→중지 뿌리): 문고리처럼 돌린 것도 알아봐요
             float ga = (float) Math.atan2(p.get(9).y() - p.get(0).y(), p.get(9).x() - p.get(0).x());
             if (!grabOn) { grabOn = true; grabX0 = gpx; grabY0 = gpy; grabA0 = ga; grabT0 = now; }
@@ -1083,8 +1080,8 @@ public class HandSwipe {
                 //    아래쪽이 눌리던 문제를 없애요. 그 자리가 없으면 손바닥 중심(9번 관절)을 써요.
                 float[] past = pointAgo(now, FIST_LOCK_AGO_MS);
                 if (past == null) {
-                    past = new float[]{ tune(spanX((p.get(9).x() + p.get(0).x()) * 0.5f), true),
-                                        tune(spanY((p.get(9).y() + p.get(0).y()) * 0.5f), false) };
+                    past = new float[]{ tune((p.get(9).x() + p.get(0).x()) * 0.5f, true),
+                                        tune((p.get(9).y() + p.get(0).y()) * 0.5f, false) };
                 }
                 fistX = past[0]; fistY = past[1];
                 cx = fistX; cy = fistY;
