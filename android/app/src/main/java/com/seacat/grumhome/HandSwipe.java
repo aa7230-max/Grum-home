@@ -1028,8 +1028,12 @@ public class HandSwipe {
 
         // 손가락을 폈는지 접었는지 먼저 봐요: 주먹일 때 엄지가 검지·중지를 스쳐 클릭이 새는 걸 막아요
         // v9: 프레임마다 조금씩 섞어 스무딩하고, 펴짐/접힘 문턱을 다르게 둬요(히스테리시스): 손 각도가 애매해도 깜빡이지 않아요
-        updateFingers(sm63, smoothDt);
-        if (!turning) fistGate.update(sm63, LandSmooth.alpha(0.55f, smoothDt));   // 🤙 (v1.0.17) fps 가 변해도 같은 시간으로 섞어요
+        // 🔄 (v1.0.17) 손이 옆으로 서는 전환 구간에는 펴짐·주먹 판정을 **둘 다 얼려요** (직전 자세 유지).
+        //   이때만 21점이 납작하게 뭉개져 손가락 수가 한 프레임씩 튀어요.
+        if (!turning) {
+            updateFingers(sm63, smoothDt);
+            fistGate.update(sm63, LandSmooth.alpha(0.55f, smoothDt));   // 🤙 (v1.0.17) fps 가 변해도 같은 시간으로 섞어요
+        }
         // ✋ (v1.0.16) 내 손 3초 맞춤: 편 손 → 주먹 → 엄지·검지를 재는 동안에는 클릭·제스처를 잠깐 멈춰요
         if (calibrating) {
             calibrateFrame(sm63, di, now);
