@@ -345,7 +345,7 @@ public class HandSwipe {
         // (v1.0.16) 새 세션: 정확도 장치를 모두 초기 상태로
         accel.reset(); tiltFix.reset(); coast.reset(); joints.reset(); occlusion.reset();
         glock.clear(); primary.reset(); jog.reset(); zoom2.reset(); zero.reset(); clickMed.reset();
-        palmAim.reset(); pinkyGate.reset(); still.reset(); vgate.reset(); voiceFocus = false; voiceFocusAt = 0;
+        palmAim.reset(); pinkyGate.reset(); still.reset(); vgate.reset(); zone.reset(); voiceFocus = false; voiceFocusAt = 0;
         // (v1.0.17) 손이 옆으로 서는 구간 동결·추론 크기 고정·시간 기준 평활도 새 세션으로
         palmTurn.reset(); inferScale.reset(); lastSmoothAt = 0; smoothDt = LandSmooth.DEFAULT_MS;
         lastAccAt = startedAt; lastDetectAt = 0; shakaAt = 0; shakaArmed = true;
@@ -593,7 +593,7 @@ public class HandSwipe {
             });
             cam.startPreview();
             camStartAt = SystemClock.uptimeMillis(); firstHandAt = 0;   // ⚡ GPU 무반응 판정의 기준점
-            try { fx.reset(); fy.reset(); curHist.clear(); } catch (Throwable ignored) { }   // 카메라가 바뀌면 커서를 새로 맞춰요
+            try { fx.reset(); fy.reset(); zone.reset(); curHist.clear(); } catch (Throwable ignored) { }   // 카메라가 바뀌면 커서를 새로 맞춰요
             cb.onState(front ? "✋ 손으로 조작 켜짐 (셀카) · 손바닥으로 가리키고, 검지를 엄지에 붙여 클릭·끌기, 주먹은 클릭/보내기, 🖕는 다음 장, 🤟은 끄기"
                               : "✋ 손으로 조작 켜짐 (바깥 카메라) · 손을 폰 뒤쪽에 비춰 주세요. 손바닥으로 가리키고, 주먹은 클릭/보내기, 🖕는 다음 장, 🤟은 끄기");
         } catch (Throwable e) { fail("카메라를 못 켰어요: " + e.getMessage()); }
@@ -766,7 +766,7 @@ public class HandSwipe {
     //   화면 좌표에서 거르면 손떨림도 같이 커져서, 같은 세기로 흔들려도 화면 아래(독)에서 더 크게 떨렸어요.
     //   정지 잠금 덕분에 가만히 대고 있으면 커서가 한 점에 '딱' 붙어 바들바들 떨지 않아요.
     //   minCut 낮음 = 느리게 조준할 때 강하게 붙잡아 묵직, beta 높음 = 빠를 때 지체 없이 따라옴
-    private final CursorFilter fx = new CursorFilter(1.05f, 10.0f), fy = new CursorFilter(1.05f, 10.0f);
+    private final CursorFilter fx = new CursorFilter(1.05f, 10.0f), fy = new CursorFilter(1.05f, 10.0f, true);
     /** 끄는 동안(손가락이 화면을 미는 동안)은 1:1로 즉시 따라오게, 놓거나 조준할 땐 묵직하게 */
     private void filterFor(boolean dragging) {
         if (dragging) { fx.set(CursorFilter.DRAG_CUT, 0.4f); fy.set(CursorFilter.DRAG_CUT, 0.4f); }
@@ -852,6 +852,8 @@ public class HandSwipe {
     private final PinkyGate pinkyGate = new PinkyGate();
     // 🧊 (v1.0.19) 정지 잠금: 손을 가만히 들면 커서 이동 0 (MediaPipe 떨림·가속 누적 흔들림 제거)
     private final StillLock still = new StillLock();
+    // 🪜 (v1.0.20) 하단 정밀 감속: 화면 0.65 아래로 갈수록 커서 속도 0.52배 (아래 바 한 칸씩 조준)
+    private final PrecisionZone zone = new PrecisionZone();
     // 🎙 (v1.0.19) ✌️·🤙 음성 제스처 문턱: 입력칸 포커스가 없거나 클릭 의도가 있으면 받지 않아요
     private final VoiceGate vgate = new VoiceGate();
     /** 🎙 음성 제스처를 받아도 되는지 볼 때의 '입력칸 있음' (느슨한 쪽 — 다른 앱 배려).
@@ -1210,18 +1212,28 @@ public class HandSwipe {
         float aimCamX = HandMap.palmInputX(qx), aimCamY = HandMap.palmInputY(qy);
         // ⚡ (v1.0.16) 속도 비례 가속: 천천히는 0.75배 정밀, 빠르게는 1.45배로 크게 옮기기
         long dtAcc = Math.max(8, now - lastAccAt); lastAccAt = now;
+        // 🪜 (v1.0.20) 화면 아래로 갈수록 가속 기어를 낮춰요 (독 근처에서 커서가 지나쳐 가지 않게)
+        accel.setDeep(deepK);
         // 🧊 (v1.0.19) 정지 잠금: 손을 가만히 들고 있으면 **손 좌표 자체를 고정**해요.
         //   가속기는 프레임마다 움직인 만큼을 더해 가므로, 고정하지 않으면 작은 떨림이 몇 초 만에
         //   몇 %의 흘러감으로 쌓여요(실기기 '제자리에서 떨리거나 움직여' 제보의 원인).
         //   누르는 중(핀치·끌기·주먹)에는 잠그지 않고 1:1로 따라가요.
         float[] steady = still.step(aimCamX, aimCamY, now, deepK, idxDown || pinchNow || nearPinch || midTouch || fistNow);
+        if (still.justLocked(now)) {
+            // 🧊 (v1.0.20) 방금 멈췄어요: 가속기의 누적·속도와 커서 필터를 **이 자리에 딱 붙여요**.
+            //   (가속기는 위치를 손 좌표로 맞추면 툭 튀므로 '지금 커서 자리'에 붙잡고 기준점만 옮겨요)
+            accel.hold(steady[0], steady[1]);
+            fx.hold(steady[0], now); fy.hold(steady[1], now);
+        }
         if (still.releasedRecently(now)) { fx.wake(now); fy.wake(now); }   // 잠금이 풀리면 묵직함도 함께 풀어요
         float[] ac = accel.step(steady[0], steady[1], dtAcc / 1000f);
         // 🖐️ v1.0.11: 거르기는 화면 좌표가 아니라 **손 좌표**에서 (매핑이 아래쪽에서 2~4배 늘어나 손떨림도 같이 커지는 걸 막아요)
         float sx = fx.f(ac[0], now) + fx.lead(), sy = fy.f(ac[1], now) + fy.lead();
         // 붙잡은 자리와 지금 자리의 차(pinDel)를 더해, 끌 때 커서가 튀지 않고 그 자리에서 이어져요
         float nx = clamp01(tune(sx, true) + (idxDown ? pinDelX : 0f));
-        float ny = clamp01(tune(sy, false) + (idxDown ? pinDelY : 0f));
+        // 🪜 (v1.0.20) 하단 정밀 감속: 화면 0.65 아래에서는 손이 움직인 만큼의 절반쯤만 움직여요
+        //   (끌기 중에는 1:1 — 손가락에 붙어야 해요). 계속 밀면 감속이 풀려 화면 맨 아래까지 닿아요.
+        float ny = clamp01(zone.step(tune(sy, false), idxDown) + (idxDown ? pinDelY : 0f));
         boolean moving = Math.hypot(ac[0] - lastRx, ac[1] - lastRy) > 0.0025f;
         lastRx = ac[0]; lastRy = ac[1];
         if (moving) lastMoveAt = now;
@@ -1894,7 +1906,7 @@ public class HandSwipe {
         if (now - lastHand > 350) { // 아주 잠깐 놓친 건 기다려요
             glock.clear();          // 🛡️ 손을 잃었으면 제스처 락도 비워요 (다시 잡으면 새로 시작)
             if (idxDown) endDrag(now, true);
-            pinchConsumed = false; fx.reset(); fy.reset(); filterFor(false); curHist.clear();
+            pinchConsumed = false; fx.reset(); fy.reset(); zone.reset(); filterFor(false); curHist.clear();
             pinch.reset(); pinDelX = 0; pinDelY = 0; still.reset(); vgate.reset(); voiceFocus = false; voiceFocusAt = 0;
             boolean longLost = now - lastHand > 2500;   // 오래 놓쳤으면 새 자세로 다시 배워요
             if (longLost) {

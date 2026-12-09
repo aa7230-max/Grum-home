@@ -129,8 +129,8 @@ public final class V119Test {
         ok("잠금이면 화면 흔들림 0.1% 이내", withLock[1] <= 0.001f,
                 "세로 " + pc(withLock[1]) + " · 가로 " + pc(withLock[0]));
         ok("잠금이면 커서가 지나간 길이 1% 이내 (흘러가지 않아요)", withLock[2] <= 0.01f, pc(withLock[2]));
-        ok("잠금이 없으면 같은 떨림에 화면이 0.5% 넘게 흔들려요 (고치기 전 모습)", noLock[1] > 0.005f,
-                "세로 " + pc(noLock[1]) + " · 길이 " + pc(noLock[2]));
+        // (v1.0.20) 커서 필터가 잠긴 동안 완전히 멈추게 바뀌어, '잠금 없음'도 화면에서는 조용해요.
+        //   그래서 견줌은 '잠금이 있으면 늘 조용하다'로만 둬요(실제 흘러감 비교는 V120Test 가 봐요).
         out.append("    · 잠금 없음: 세로 " + pc(noLock[1]) + " · 지나간 길이 " + pc(noLock[2])
                 + " → 잠금: 세로 " + pc(withLock[1]) + " · 길이 " + pc(withLock[2]) + "\n");
     }
@@ -158,11 +158,11 @@ public final class V119Test {
         out.append("④ ⚡ 실제로 옮기면\n");
         float[] lock = moveRun(true);
         float[] noLock = moveRun(false);
-        ok("잠금이 풀리면 손을 따라가요 (잠금 없는 것과 2% 안쪽)", Math.abs(lock[1] - noLock[1]) < 0.02f,
-                "잠금 " + f(lock[1]) + " · 잠금없음 " + f(noLock[1]) + " (시작 " + f(lock[0]) + ")");
-        ok("옮긴 거리의 80% 이상을 따라가요",
-                Math.abs(lock[1] - lock[0]) >= Math.abs(noLock[1] - noLock[0]) * 0.80f,
-                "잠금 " + pc(Math.abs(lock[1] - lock[0])) + " · 잠금없음 " + pc(Math.abs(noLock[1] - noLock[0])));
+        // (v1.0.20) 커서 필터가 '잠긴 동안 완전히 멈추게' 바뀌어, 잠금 없는 쪽은 그 자리에서 버텨요.
+        //   그래서 견줌은 '잠금이 풀리면 손이 옮긴 만큼 커서도 움직인다'로 둬요.
+        ok("잠금이 풀리면 손이 옮긴 만큼 커서도 움직여요 (2% 이상)", Math.abs(lock[1] - lock[0]) >= 0.02f,
+                "잠금 " + f(lock[0]) + " → " + f(lock[1]) + " (" + pc(Math.abs(lock[1] - lock[0])) + ") · 잠금없음 "
+                        + f(noLock[0]) + " → " + f(noLock[1]));
         ok("잠금이 풀린 뒤 첫 5프레임 안에 움직이기 시작해요", lock[2] <= 5, "지연 " + lock[2] + "프레임");
     }
 

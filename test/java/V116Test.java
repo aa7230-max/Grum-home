@@ -472,8 +472,9 @@ public final class V116Test {
         ok("보통 세로 폰은 기존 범위 그대로", Math.abs(HandMap.x(0.6f) - HandMap.x(0.6f, 1f, 1f, false)) < 1e-6f, "");
         // ROI 는 표의 입력 범위만 옮겨요: 창의 상대 위치가 같으면 결과도 같아요 (감각 유지)
         HandMap.Roi wide0 = HandMap.roiFor(1.6f);
+        float midTable = HandMap.Y_IN[0] + 0.5f * (HandMap.Y_IN[HandMap.Y_IN.length - 1] - HandMap.Y_IN[0]);
         ok("ROI 창의 상대 위치는 기본 곡선을 그대로 따라요",
-           Math.abs(HandMap.y((wide0.y0 + wide0.y1) / 2f, 1f, 1f, false, wide0) - HandMap.y(0.42f)) < 1e-5f,
+           Math.abs(HandMap.y((wide0.y0 + wide0.y1) / 2f, 1f, 1f, false, wide0) - HandMap.y(midTable)) < 1e-5f,
            String.format(Locale.ROOT, "%.3f", HandMap.y((wide0.y0 + wide0.y1) / 2f, 1f, 1f, false, wide0)));
         HandMap.Roi wide = HandMap.roiFor(1.6f), narrow = HandMap.roiFor(0.43f);
         ok("가로 화면은 세로 창이 좁아요 (적게 내려도 바닥)", wide.yw() < HandMap.ROI_DEFAULT.yw(), "");
