@@ -373,7 +373,8 @@ public class GrumAgentService extends AccessibilityService {
         // 🧲 (v1.0.14) 홈 아이콘·궤도 행성·독 아이콘 자석 반경을 더 넓혔어요 (0.066 → 0.080)
         float rad = W * (snapBig ? 0.094f : 0.080f);     // 아이콘 반경 + 넉넉한 여유
         // 하단 독(화면 0.86 아래)은 세로 여유를 더 줘서, 손이 조금 위/아래로 벗어나도 아이콘에 붙어요
-        if (py > H * 0.86f) rad *= 1.35f;
+        boolean dock = py > H * 0.86f;
+        if (dock) rad *= 1.35f;
         float best = 1e9f; float bx = 0, by = 0;
         for (int i = 0; i + 1 < t.length; i += 2) {
             if (t[i] < 0) continue;
@@ -385,6 +386,9 @@ public class GrumAgentService extends AccessibilityService {
         if (best > 1e8f) return null;
         snapLastX = bx; snapLastY = by;
         float k = 1f - Math.min(1f, best / rad);
+        // 🧲 (v1.0.19) 독 아이콘은 **정중앙에 딱** 붙여요(세기 1.0): 작은 아이콘이라 1~2px만 빗나가도
+        //   옆 칸을 눌렀어요. 자석에 붙으면 커서·클릭 모두 아이콘 중심으로 가요(HandSwipe 가 그 자리를 누름).
+        if (dock) return new float[]{bx / W, by / H, 1f};
         return new float[]{bx / W, by / H, 0.90f + 0.10f * k};
     }
 

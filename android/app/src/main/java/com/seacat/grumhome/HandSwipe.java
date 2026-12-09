@@ -345,7 +345,7 @@ public class HandSwipe {
         // (v1.0.16) 새 세션: 정확도 장치를 모두 초기 상태로
         accel.reset(); tiltFix.reset(); coast.reset(); joints.reset(); occlusion.reset();
         glock.clear(); primary.reset(); jog.reset(); zoom2.reset(); zero.reset(); clickMed.reset();
-        palmAim.reset(); pinkyGate.reset();
+        palmAim.reset(); pinkyGate.reset(); still.reset(); vgate.reset(); voiceFocus = false; voiceFocusAt = 0;
         // (v1.0.17) 손이 옆으로 서는 구간 동결·추론 크기 고정·시간 기준 평활도 새 세션으로
         palmTurn.reset(); inferScale.reset(); lastSmoothAt = 0; smoothDt = LandSmooth.DEFAULT_MS;
         lastAccAt = startedAt; lastDetectAt = 0; shakaAt = 0; shakaArmed = true;
@@ -850,6 +850,14 @@ public class HandSwipe {
     private final PalmAim palmAim = new PalmAim();
     // 🖕 (v1.0.18) 새끼손가락만 세우면 = 다음 장 (휘젓기 페이지 넘김을 이것으로 대신해요)
     private final PinkyGate pinkyGate = new PinkyGate();
+    // 🧊 (v1.0.19) 정지 잠금: 손을 가만히 들면 커서 이동 0 (MediaPipe 떨림·가속 누적 흔들림 제거)
+    private final StillLock still = new StillLock();
+    // 🎙 (v1.0.19) ✌️·🤙 음성 제스처 문턱: 입력칸 포커스가 없거나 클릭 의도가 있으면 받지 않아요
+    private final VoiceGate vgate = new VoiceGate();
+    /** 🎙 음성 제스처를 받아도 되는지 볼 때의 '입력칸 있음' (느슨한 쪽 — 다른 앱 배려).
+     *  클릭 보호에 쓰는 inputFocus(엄격)와 섞지 않으려고 따로 둬요. */
+    private boolean voiceFocus = false;
+    private long voiceFocusAt = 0;
 
     /* ═══════════ (v1.0.16) 손 추적·정확도 장치들 ═══════════ */
     /** ⚡ 속도 비례 가속 커서 (느리면 0.75배 정밀 · 빠르면 1.45배) */
@@ -1195,14 +1203,20 @@ public class HandSwipe {
         fx.setDeep(deepK); fy.setDeep(deepK);
         // 🔄 손 편 자세 자동 영점: 1초 이상 가만히 있으면 미세한 드리프트를 천천히 흡수해요
         //   (하단·클릭 중에는 멈춰요 — 독을 겨냥해 오래 대고 있어도 자리가 밀리지 않게)
-        zero.update(0.5f + qvx, 0.5f + qvy, deepK, idxDown || fistNow || nearPinch, now);
+        zero.update(0.5f + qvx, 0.5f + qvy, deepK, idxDown || fistNow || nearPinch || still.locked(), now);
         float qx = 0.5f + qvx + (zero.offsetX());
         float qy = 0.5f + qvy + (zero.offsetY());
         // 🖐️ 손바닥은 손끝보다 덜 움직여요(회전 중심) → 화면 끝까지 닿도록 조금 펴서 매핑해요
         float aimCamX = HandMap.palmInputX(qx), aimCamY = HandMap.palmInputY(qy);
         // ⚡ (v1.0.16) 속도 비례 가속: 천천히는 0.75배 정밀, 빠르게는 1.45배로 크게 옮기기
         long dtAcc = Math.max(8, now - lastAccAt); lastAccAt = now;
-        float[] ac = accel.step(aimCamX, aimCamY, dtAcc / 1000f);
+        // 🧊 (v1.0.19) 정지 잠금: 손을 가만히 들고 있으면 **손 좌표 자체를 고정**해요.
+        //   가속기는 프레임마다 움직인 만큼을 더해 가므로, 고정하지 않으면 작은 떨림이 몇 초 만에
+        //   몇 %의 흘러감으로 쌓여요(실기기 '제자리에서 떨리거나 움직여' 제보의 원인).
+        //   누르는 중(핀치·끌기·주먹)에는 잠그지 않고 1:1로 따라가요.
+        float[] steady = still.step(aimCamX, aimCamY, now, deepK, idxDown || pinchNow || nearPinch || midTouch || fistNow);
+        if (still.releasedRecently(now)) { fx.wake(now); fy.wake(now); }   // 잠금이 풀리면 묵직함도 함께 풀어요
+        float[] ac = accel.step(steady[0], steady[1], dtAcc / 1000f);
         // 🖐️ v1.0.11: 거르기는 화면 좌표가 아니라 **손 좌표**에서 (매핑이 아래쪽에서 2~4배 늘어나 손떨림도 같이 커지는 걸 막아요)
         float sx = fx.f(ac[0], now) + fx.lead(), sy = fy.f(ac[1], now) + fy.lead();
         // 붙잡은 자리와 지금 자리의 차(pinDel)를 더해, 끌 때 커서가 튀지 않고 그 자리에서 이어져요
@@ -1255,19 +1269,30 @@ public class HandSwipe {
         // 배터리: 손이 움직이거나 누르는 중일 때만 촘촘히 보고, 멈춰 있으면 절반으로 줄여요
         frameGap = (moving || idxDown || fistNow || vNow || grabbing) ? GAP_ACTIVE : GAP_STILL;
 
-        // ✌️ 브이 = 음성인식/받아쓰기: 타이핑 보호보다 먼저 봐서 카톡 입력창이 떠 있어도 바로 켜져요
-        if (vNow) voiceLastAt = now;
-        if (!vNow && now - voiceLastAt > VOICE_GRACE_MS && glock.owner() == GestureLock.VOICE) glock.release(GestureLock.VOICE, now);
-        boolean voiceHeld = vNow || (voiceStart > 0 && now - voiceLastAt <= VOICE_GRACE_MS);
-        if (voiceHeld && !fistNow && ready) {
-            if (voiceStart == 0) voiceStart = now;
-            if (!voiceFired && voiceArmed && now - voiceStart >= VOICE_HOLD_MS && now >= voiceReady && glock.can(GestureLock.VOICE, now)) {
-                voiceFired = true; voiceArmed = false; voiceReady = now + VOICE_COOLDOWN_MS; lastAct = now;
-                glock.acquire(GestureLock.VOICE, now);
-                cb.onBuzz(2); cb.onVoice();
-                flashBadge("✌️ 받아쓰기", now, 900);
-            }
-            setBadge("✌️ 받아쓰기", now);
+        // 🎙 (v1.0.19) ✌️·🤙 = 받아쓰기 — **입력칸이 없으면 아예 받지 않고, 클릭이 먼저예요**.
+        //   실기기 제보: 독을 겨냥해 엄지·검지를 붙이면 검지가 살짝 굽은 채 '편 것'으로 세어져 ✌️로 읽혔고,
+        //   그 프레임을 받아쓰기가 통째로 가져가 "입력칸이 없어요" 알림만 뜨고 클릭이 안 됐어요.
+        //   → ① 입력칸 포커스가 없으면 후보에서 빼고 ② 핀치·주먹·끌기 의도가 있으면 빼고
+        //     ③ 화면 맨 아래(독 띠)에서는 빼고 ④ 손 모양을 말림 비율로 '확실히' 요구해요(VoiceGate).
+        boolean vPoseNow = VoiceGate.vPose(sm63), shakaPoseNow = VoiceGate.shakaPose(sm63);
+        boolean clickIntent = idxDown || pinchNow || pinch.isNear() || midTouch || fistNow || maybeGrab;
+        if ((vPoseNow || shakaPoseNow) && now - voiceFocusAt > 450) {
+            voiceFocusAt = now;
+            voiceFocus = GrumAgentService.handFocusedInput();   // 자세가 처음 보일 때 한 번만 새로 확인
+        }
+        boolean voiceOk = ready && voiceFocus && !clickIntent && cy < VoiceGate.DOCK_BAND_Y;
+        int vFire = vgate.tick(sm63, voiceOk, now);
+        if (vFire != VoiceGate.NONE) {
+            lastAct = now;
+            glock.acquire(GestureLock.VOICE, now);
+            cb.onBuzz(2); cb.onVoice();
+            flashBadge(vFire == VoiceGate.V ? "✌️ 받아쓰기" : "🤙 음성 입력", now, 900);
+        } else if (voiceOk && (vPoseNow || shakaPoseNow)) {
+            // 받아도 되는 상황에서만 '곧 발동' 힌트를 보여 줘요 (클릭 중엔 조용히)
+            setBadge(vPoseNow ? "✌️ 받아쓰기…" : "🤙 음성 입력…", now);
+        }
+        if (vgate.mode(now)) {                 // 발동한 뒤 자세를 들고 있는 동안: 커서·클릭 쉼
+            glock.acquire(GestureLock.VOICE, now);
             if (fistProg > 0) { fistProg = 0; cb.onFistProgress(0); }
             fistStart = 0; fistFired = false;
             hist.clear();
@@ -1276,7 +1301,7 @@ public class HandSwipe {
             frameGap = GAP_ACTIVE;
             return;
         }
-        if (!vNow && now - voiceLastAt > VOICE_GRACE_MS) { voiceStart = 0; voiceFired = false; }
+        if (glock.owner() == GestureLock.VOICE) glock.release(GestureLock.VOICE, now);
 
         // ⌨️ 타이핑 보호: **입력창에 커서가 있을 때만** 자판 위를 막아요.
         //   (v1.0.18) 예전에는 손이 카메라 아래쪽에 걸치면 '타자 치는 자세'로 보고 클릭을 통째로 막았어요.
@@ -1365,6 +1390,8 @@ public class HandSwipe {
             // 📊 (v1.0.16) 클릭 직전 3프레임 중앙값: 손가락이 붙는 순간의 1프레임 튐을 지워요
             float[] med = clickMed.blend(cx, cy);
             cx = med[0]; cy = med[1];
+            // 🧲 (v1.0.19) 자석에 붙어 있으면 아이콘 정중앙을 눌러요
+            if (magOn && magK > 0.5f) { cx = lastMagX; cy = lastMagY; }
             idxDown = true; dragAxis = 0; dragAng = Float.NaN; dragTurn = 0; dragT0 = now; dragX0 = cx; dragY0 = cy; dragMoved = 0; liveDrag = false;
             // (v1.0.13) 커서가 엄지 위에 있어서, 검지를 붙여도 따라갈 자리가 달라지지 않아요(예전 pinOff 불필요).
             pinDelX = cx - ax; pinDelY = cy - ay;   // 잠근 자리에서 이어져요 (끌기 시작이 튀지 않게)
@@ -1534,6 +1561,8 @@ public class HandSwipe {
                 // 📊 (v1.0.16) 클릭은 최근 3프레임 중앙값으로: 쥐는 순간의 1프레임 튐을 지워요
                 float[] fmed = clickMed.blend(fistX, fistY);
                 fistX = fmed[0]; fistY = fmed[1];
+                // 🧲 (v1.0.19) 자석에 붙어 있으면 **아이콘 정중앙**을 눌러요 (독처럼 작은 아이콘도 100%)
+                if (magOn && magK > 0.5f) { fistX = lastMagX; fistY = lastMagY; }
                 cx = fistX; cy = fistY;
                 cb.onBuzz(1);                               // 쥐는 순간 살짝 눌리는 느낌
                 cb.onCursor(cx, cy, 2, magnet);             // 눌림 링
@@ -1579,39 +1608,23 @@ public class HandSwipe {
             return;
         }
 
-        // 🤙 (v1.0.16) 엄지·새끼만 편 '전화' 모양 0.35초 = 공중 음성 입력 (입력창에 바로 받아써요)
-        //   🤟(엄지·검지·새끼)와 겹치지 않아요: 검지가 접혀 있어야 ✌️·🤟이 아니에요. ✊(네 손가락)·👎과도 달라요.
-        boolean shakaNow = thumbOut && pExt && !iExt && !mExt && !rExt && !fistCore;
-        if (shakaNow && !idxDown && !maybeGrab && ready) {
-            if (shakaAt == 0) shakaAt = now;
-            if (shakaArmed && now - shakaAt >= SHAKA_HOLD_MS && now >= lastShaka) {
-                shakaArmed = false; lastShaka = now + 900; lastAct = now; shakaAt = 0;
-                if (glock.can(GestureLock.VOICE, now)) {
-                    glock.acquire(GestureLock.VOICE, now);
-                    cb.onBuzz(2); cb.onVoice();
-                    flashBadge("🤙 음성 입력", now, 900);
-                }
-            } else setBadge("🤙 음성 입력", now);
-        } else {
-            shakaAt = 0;
-            if (now - lastShaka > 900 && !shakaNow) shakaArmed = true;
-            if (glock.owner() == GestureLock.VOICE) glock.release(GestureLock.VOICE, now);   // 🛡️ 자세를 풀면 락도 풀어요
-        }
-
-        // ✌️ 브이(검지·중지만 폄)는 위에서 타이핑 보호보다 먼저 처리해요: 카톡 입력창이 떠 있어도 바로 켜지게
+        // (v1.0.19) 🤙·✌️ 음성 제스처는 위에서 VoiceGate 가 판정해요 — 여기서 다시 보지 않아요.
 
         // 🤟 엄지·검지·새끼를 펴고 중지·약지를 접은 채 0.45초 유지하면 손으로 조작을 꺼요.
         //    엄지가 안 잡히는 각도(옆에서 비스듬히)면 0.22초 더 기다려요: 손이 스치듯 지나가면 안 꺼지게.
         //    ✌️ 브이(검지·중지)·☝ 가리키기(검지)·🖐 편 손(네 손가락)·✊ 주먹과는 중지·약지가 달라서 겹치지 않아요.
         //    🖕는 예전 손버릇을 위해 계속 받아지만, 안내는 🤟로만 해요.
-        boolean offNow = (ilyNow || midNow) && !idxDown && !vNow && ready;
+        // (v1.0.19) 손 끄기는 말림 비율로 '확실한' 🤟·🖕만 받아요 — 편안히 든 손(검지·소지가 살짝 펴짐)이
+        //   조작을 꺼 버리던 문제를 막아요.
+        boolean ilyStrict = VoiceGate.ilyPose(sm63), midStrict = VoiceGate.midPose(sm63);
+        boolean offNow = (ilyStrict || midStrict) && !idxDown && !vNow && ready;
         if (offNow) { if (offStart == 0) { offStart = now; offThumb = thumbOut; } offLast = now; }
         long offHold = offThumb ? OFF_HOLD_MS : OFF_HOLD_MS + OFF_HOLD_EXTRA_MS;
         if (offStart != 0 && now - offLast <= OFF_GRACE_MS && !vNow) {
             if (!offFired && offArmed && now - offStart >= offHold && now >= offReady) {
                 offFired = true; offArmed = false; offReady = now + OFF_COOLDOWN_MS;
                 cb.onBuzz(3); flashBadge("🤟 손 끄기", now, 900); cb.onHandOff();
-            } else setBadge(ilyNow ? "🤟 손 끄기" : "🖕 손 끄기", now);
+            } else setBadge(ilyStrict ? "🤟 손 끄기" : "🖕 손 끄기", now);
             hist.clear();
             cb.onHand(handPoints(p, false));
             cb.onCursor(cx, cy, 1, magnet);
@@ -1626,7 +1639,8 @@ public class HandSwipe {
         //   · 이제 페이지는 ① 엄지+검지로 잡아끌기(끌기) ② 이 자세 — 두 가지로만 넘어가요.
         //   · 다른 네 손가락은 접히고 엄지도 감춰진 자세라 ✊(주먹)·🤟·🤙·✌️ 와 겹치지 않아요.
         //   · 0.38초 유지하면 한 번, 자세를 풀었다 다시 세워야 다음 번(PinkyGate 의 쿨다운·재장전).
-        boolean pinkyOnly = pExt && !iExt && !mExt && !rExt && !thumbOut && !fistCore;
+        //   (v1.0.19) 말림 비율로 '확실히' 새끼만 편 자세일 때만 — 편안히 든 손이 페이지를 넘기지 않게
+        boolean pinkyOnly = VoiceGate.pinkyPose(sm63);
         boolean pinkyUsable = ready && !idxDown && !nearPinch && !midTouch && !fistNow && !maybeGrab
                 && !turning && !offNow && allowTouch && glock.can(GestureLock.PINKY, now);
         boolean pageNext = pinkyGate.feed(pinkyOnly, pinkyUsable, now);
@@ -1881,7 +1895,7 @@ public class HandSwipe {
             glock.clear();          // 🛡️ 손을 잃었으면 제스처 락도 비워요 (다시 잡으면 새로 시작)
             if (idxDown) endDrag(now, true);
             pinchConsumed = false; fx.reset(); fy.reset(); filterFor(false); curHist.clear();
-            pinch.reset(); pinDelX = 0; pinDelY = 0;
+            pinch.reset(); pinDelX = 0; pinDelY = 0; still.reset(); vgate.reset(); voiceFocus = false; voiceFocusAt = 0;
             boolean longLost = now - lastHand > 2500;   // 오래 놓쳤으면 새 자세로 다시 배워요
             if (longLost) {
                 palmAim.reset();

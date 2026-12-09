@@ -91,6 +91,9 @@ final class CursorFilter {
 
     boolean isRest() { return rest && !dragging; }
 
+    /** (v1.0.19) 정지 잠금이 풀렸어요: 커서 필터의 잠금도 즉시 깨워 손을 곧바로 따라가게 해요 */
+    void wake(long now) { rest = false; stillSince = 0; releasedAt = now; }
+
     float velocity() { return dx; }
 
     /** 완전히 새로 잡아요 (손을 놓쳤거나 카메라가 바뀌었을 때) */

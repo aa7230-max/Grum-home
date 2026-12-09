@@ -27,3 +27,6 @@ test/__pycache__/
 # 그레이들 래퍼가 만드는 잔여 파일
 .android/
 android/?/
+
+# 심볼릭 링크로 걸어 둔 의존성 폴더
+node_modules

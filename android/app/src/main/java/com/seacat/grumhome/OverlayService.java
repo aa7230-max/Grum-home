@@ -590,7 +590,11 @@ public class OverlayService extends Service {
         try {
             if (GrumAgentService.handFocusedInput()) { startDictate(); return; }
             if (GrumAgentService.handTapVisibleInput()) { handBadge("✌️ 받아쓰기…"); h.postDelayed(this::startDictate, 380); return; }
-            toast("받아쓸 입력창이 없어요 · 다른 앱의 입력칸을 눌러 두고 브이 해 주세요");
+            // 🎙 (v1.0.19) 입력칸이 없을 때 토스트를 계속 띄우면 클릭이 안 되는 것처럼 보여요(실기기 제보).
+            //   조용한 안내 문구만 잠깐 보여 줘요.
+            handBadge("🎙 받아쓸 입력칸을 먼저 눌러 주세요");
+            h.removeCallbacks(badgeClear);
+            h.postDelayed(badgeClear, 2200);
         } catch (Exception ignored) { }
     }
 
