@@ -26,7 +26,7 @@
   try { UP = isNative ? plug('GrumUpdate') : null; } catch (e) { console.error('[구름 홈] GrumUpdate 연결 실패', e); }
 
   /* ── 버전 (설정·업데이트 표시에 써요) ── */
-  const GRUM_VERSION = '1.0.20';   // (v1.0.18) 설정 머리말에 지금 판을 그대로 보여 줘요
+  const GRUM_VERSION = '1.0.21';   // (v1.0.21) 앱 설치·삭제 자동 반영 · 삭제 확인 창 수정
 
   /* 🔒 화면 고정(놀이 잠금)
      켜져 있으면 좌우 페이지 넘기기·앱 서랍(아래→위)·쓸어내리기 같은 **모든 화면 전환 손짓**을 잠가요.
@@ -613,6 +613,15 @@
       for (const k in map) if (map[k]) st.put(map[k], k);
     } catch (e) { }
   }
+  /* 지운·업데이트한 앱의 기억해 둔 아이콘을 버려요 (아이콘은 pkg 이름으로 저장해 둬요) */
+  async function iconsDel(pkgs) {
+    if (!pkgs || !pkgs.length) return;
+    const db = await idb(); if (!db) return;
+    try {
+      const tx = db.transaction('icons', 'readwrite'), st = tx.objectStore('icons');
+      for (const p of pkgs) st.delete(p);
+    } catch (e) { }
+  }
 
   /* 아이콘은 목록에 붙이고 화면을 고쳐요 */
   function mergeIcons(map) {
@@ -703,12 +712,15 @@
 
   /* 앱 목록을 못 읽은 까닭 — 조용히 빈 화면으로 두지 않고 화면에 그대로 알려 줘요 */
   let lastAppsErr = '';
+  /* 📦 (v1.0.21) 자동 반영: 지금 목록의 지문(S.appsFp)·모아서 한 번만 맞추는 타이머 */
+  let autoSyncT = 0, syncing = false, syncAgain = false;
   async function fetchList() {
     if (!L || !L.apps) { lastAppsErr = '폰 쪽 앱 목록 연결이 없어요'; return null; }
     try {
       // 아이콘은 따로 받아요 (목록이 먼저 떠서 빨라요)
       const r = await L.apps({ icons: !L.icons, size: ICON_PX() });
       const list = (r && r.apps) || [];
+      if (r && r.fp) S.appsFp = r.fp;        // 폰이 준 목록 지문 — 다음에 바뀌었는지 견줘요
       lastAppsErr = list.length ? '' : '폰이 앱을 하나도 돌려주지 않았어요';
       return list.length ? list : null;
     } catch (e) {
@@ -760,36 +772,122 @@
   }
   /* ── 🗑️ 앱 제거 (안드로이드 삭제 확인 창) ──
      런처는 대신 지우지 않아요. 폰이 띄우는 '이 앱을 삭제할까요?' 창에서 주인이 누르면 지워지고,
-     돌아왔을 때 목록을 새로 읽어 서랍에서 사라지게 해요. 취소했으면 그대로 두고 알려 줘요. */
+     돌아오면 폰이 "정말 지워졌는지"를 알려 줘요 → 목록·홈·독·궤도에서 바로 정리해요.
+     (v1.0.21: 예전에는 삭제 권한이 없어 **창 자체가 안 떴고**, 돌아와도 목록이 그대로였어요) */
   let uninstalling = '';                     // 지운다고 열어 둔 패키지
   function uninstallApp(a) {
     if (!a || a.built || a.self || String(a.pkg || '').indexOf('grum://') === 0) return;
     if (a.sys) return toast('폰에 원래 깔린 기본 앱은 지울 수 없어요');
     if (!L || !L.uninstallApp) return toast('폰 앱에서만 지울 수 있어요');
     uninstalling = a.pkg;
+    const why = c => c === 'self' ? ' (구름 홈은 폰 설정에서 지워 주세요)'
+      : c === 'no_permission' ? ' — 구름 홈을 새 판으로 올린 뒤 다시 해 보세요'
+      : c === 'system' ? ' (폰에 원래 깔린 기본 앱이에요)'
+      : c === 'missing' ? ' (이미 지워진 앱이에요)' : '';
     try {
-      Promise.resolve(L.uninstallApp({ pkg: a.pkg })).catch(err => {
+      Promise.resolve(L.uninstallApp({ pkg: a.pkg })).then(r => {
+        if (!r || typeof r.removed !== 'boolean') return;   // 결과가 없어요 — 돌아왔을 때 목록으로 확인해요
+        if (r.pkg && r.pkg !== a.pkg) return;
+        finishUninstall(a.pkg, !!r.removed);
+      }).catch(err => {
+        const code = String((err && (err.code || err.message)) || '');
         uninstalling = '';
-        toast('삭제 화면을 열지 못했어요' + (err && err.code === 'self' ? ' (구름 홈은 폰 설정에서 지워 주세요)' : ''));
+        toast('삭제 화면을 열지 못했어요' + why(code));
+        if (code === 'missing') autoSyncSoon(0);            // 이미 지워졌어요 — 목록을 맞춰요
       });
     } catch (e) { uninstalling = ''; toast('삭제 화면을 열지 못했어요'); }
   }
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden || !uninstalling) return;
-    const pkg = uninstalling; uninstalling = '';
-    // 삭제 창을 마치고 런처로 돌아왔어요 — 목록을 다시 읽어 진짜 지워졌는지 확인해요
-    setTimeout(async () => {
-      try { await refreshList(true); } catch (e) { }
-      const still = S.apps.some(x => x.pkg === pkg);
-      if (!still) forgetApp(pkg);
-      toast(still ? '그대로 있어요 (삭제를 취소했어요)' : '앱을 지웠어요');
-      if (S.view === 'drawer') { renderCats(); renderAll(); }
-      gridDirty = true;   // 목록이 바뀌었어요 — 다음에 서랍을 열 때 다시 그려요
-    }, 700);
-  });
-  /* 지운 앱의 흔적 정리: 홈 배치(모음 포함)·하단 독·궤도에서 빼요.
-     남겨 두면 보이지 않는 칸이 자리를 차지해요. */
-  function forgetApp(pkg) {
+  /* 삭제 확인 창을 마치고 돌아왔어요 (폰이 알려 준 결과 그대로) */
+  function finishUninstall(pkg, removed) {
+    if (uninstalling === pkg) uninstalling = '';
+    if (!removed) { toast('그대로 있어요 (삭제를 취소했어요)'); return; }
+    const i = S.apps.findIndex(x => x.pkg === pkg);
+    if (i >= 0) S.apps.splice(i, 1);
+    S.byPkg.delete(pkg);
+    forgetApp(pkg);
+    toast('앱을 지웠어요');
+    autoSyncSoon(0);            // 🆕 최신 다운 앱·아이콘까지 폰과 한 번 더 맞춰요
+  }
+  /* 돌아왔는데 결과가 안 왔으면 폰에 직접 물어봐요 (목록은 아직 예전 것일 수 있어요) */
+  async function settleUninstall() {
+    const pkg = uninstalling;
+    if (!pkg) return;
+    uninstalling = '';
+    let there = true;
+    try { if (L && L.isInstalled) { const r = await L.isInstalled({ pkg }); there = !!(r && r.installed); } } catch (e) { }
+    if (there) { toast('그대로 있어요 (삭제를 취소했어요)'); return; }
+    finishUninstall(pkg, true);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) appsCheckNow(); });
+
+  /* ── 📦 앱 설치·삭제 자동 반영 (v1.0.21) ──
+     폰이 설치·삭제를 알려 주면(홈 화면이 켜져 있을 때) 또는 런처로 돌아올 때(grumAppsCheck),
+     새로고침 단추 없이 목록을 다시 읽어 홈·서랍(🆕 최신 다운 앱)·독·궤도·검색까지 한 번에 맞춰요. */
+  function autoSyncSoon(ms) {
+    if (!isNative || !L || !L.apps) return;
+    clearTimeout(autoSyncT);
+    autoSyncT = setTimeout(doAutoSync, ms == null ? 240 : ms);
+  }
+  async function doAutoSync(ev) {
+    if (!isNative || !L || !L.apps) return;
+    if (syncing) { syncAgain = true; return; }
+    syncing = true;
+    try {
+      const before = new Map((S.apps || []).map(a => [a.pkg, a]));
+      const list = await fetchList();
+      if (!list) return;
+      const have = new Set(list.map(a => a.pkg));
+      // 지워진 앱: 홈 배치·모음·독·궤도에서 조용히 빼요 (보이지 않는 칸이 자리를 차지하지 않게)
+      const gone = [...before.keys()].filter(p => !have.has(p) && String(p).indexOf('grum://') !== 0);
+      // 업데이트된 앱: 그림이 바뀌었을 수 있어요 → 기억해 둔 아이콘을 버리고 새로 구워요
+      const repainted = list.filter(a => { const old = before.get(a.pkg); return old && old.updatedAt > 0 && a.updatedAt > old.updatedAt; }).map(a => a.pkg);
+      const eventPkg = ev && ev.pkg ? String(ev.pkg) : '';
+      applyApps(list, false);
+      saveList();
+      gone.forEach(p => forgetApp(p, true));
+      const redo = repainted.slice();
+      if (eventPkg && have.has(eventPkg) && redo.indexOf(eventPkg) < 0 && !before.has(eventPkg)) redo.push(eventPkg);
+      if (redo.length) {
+        await iconsDel(redo);
+        redo.forEach(p => { const a = S.byPkg.get(p); if (a) a.icon = ''; });
+      }
+      if (gone.length) { try { renderHome(); renderDock(); ensureOrb(); } catch (e) { } }
+      await ensureIcons(false);          // 새로 깐·바뀐 앱의 아이콘만 채워요 (전부 다시 굽지 않아요)
+      if (S.view === 'drawer') { renderCats(); renderAll(); gridDirty = false; }
+      const added = list.filter(a => !before.has(a.pkg) && String(a.pkg || '').indexOf('grum://') !== 0);
+      if (added.length) toast((added.length > 1 ? '새 앱 ' + added.length + '개를' : '새 앱 ' + labelOf(added[0]) + '을') + ' 등록했어요');
+    } catch (e) {
+      console.warn('[구름 홈] 앱 목록 자동 반영 실패', e);
+    } finally {
+      syncing = false;
+      if (syncAgain) { syncAgain = false; autoSyncSoon(120); }
+    }
+  }
+  /* 폰이 설치·삭제를 알려 왔어요 (PackageChangeReceiver → notifyListeners) */
+  function bindAppsEvents() {
+    if (!L || !L.addListener) return;
+    try {
+      L.addListener('appsChanged', ev => {
+        if (uninstalling) return;          // 삭제 창에서 돌아오는 중 — 그 흐름이 정리해요
+        autoSyncSoon(ev && ev.at && Date.now() - ev.at > 3000 ? 0 : 180);
+      });
+    } catch (e) { }
+  }
+  /* 📲 런처로 돌아왔어요 (MainActivity.onResume 이 불러요): 그사이 바뀐 것이 있으면 목록을 맞춰요 */
+  async function appsCheckNow() {
+    if (!isNative || !L || !L.apps) return false;
+    let changed = false;
+    if (S.appsFp && L.appsCheck) {
+      try { const r = await L.appsCheck({ fp: S.appsFp }); changed = !!(r && r.changed); } catch (e) { }
+    }
+    if (changed) autoSyncSoon(0);
+    await settleUninstall();               // 삭제 창에서 돌아왔는데 결과가 없으면 여기서 확인해요
+    return changed;
+  }
+  window.grumAppsCheck = appsCheckNow;
+  /* 지운 앱의 흔적 정리: 홈 배치(모음 포함)·하단 독·궤도·최근 목록에서 빼요.
+     남겨 두면 보이지 않는 칸이 자리를 차지해요. quiet 면 다시 그리는 일은 미뤄요. */
+  function forgetApp(pkg, quiet) {
     let touched = false;
     const maps = [S.layout && S.layout.map];
     for (const k in (S.layouts || {})) maps.push((S.layouts[k] || {}).map);
@@ -807,6 +905,9 @@
     if (touched && S.layout && S.layout.map) saveLayout();
     if (Array.isArray(S.dockPin) && S.dockPin.indexOf(pkg) >= 0) { S.dockPin = S.dockPin.filter(x => x !== pkg); store.set(K.dock, S.dockPin); }
     if (Array.isArray(S.orb) && S.orb.indexOf(pkg) >= 0) { S.orb = S.orb.filter(x => x !== pkg); store.set(K.orb, S.orb); }
+    if (Array.isArray(S.recent) && S.recent.indexOf(pkg) >= 0) { S.recent = S.recent.filter(x => x !== pkg); store.set(K.recent, S.recent); }
+    if (Array.isArray(S.pin) && S.pin.indexOf(pkg) >= 0) { S.pin = S.pin.filter(x => x !== pkg); store.set(K.pin, S.pin); }
+    if (quiet) return;
     try { renderHome(); renderDock(); ensureOrb(); buildOrbit(); } catch (e) { }
   }
   function applyApps(list, cached) {
@@ -6988,6 +7089,7 @@
     await step('bindDrawerScroll', bindDrawerScroll);
     await step('watchGestures', watchGestures);
     await step('bindSysWidgetEvents', bindSysWidgetEvents);
+    await step('bindAppsEvents', bindAppsEvents);      // 📦 앱 설치·삭제 자동 반영
     await step('bindDockPick', bindDockPick);
     await step('bindTapGate', bindTapGate);
 
@@ -7168,6 +7270,8 @@
   window.GrumHome = { S, O, FX, PHY, P, DR, handle, launch, showView, GRUM_VERSION, resolveApp, rankApps, appScore, openRing, closeRing, voice, refreshApps, PET, openPick, closePick, toggleOrb, orbPicks, defaultOrb, drawPet, orbitLayout, SOLAR, ringTint, BELT, nebula, ringRadii, petSize, iconHTML, paintURL, hourWarn, satApps, satCount, toggleSat, ensureSats, openSat, closeSat, openOrbPop, closeOrbPop, autoGroup, folderName, setFolderName, expandNotifications, refreshNotifs,
     // ✊ (v1.0.18) 손 탭·다음 장을 웹이 직접 처리 (grumClickAt·grumFlip)
     grumClickAt, grumFlip, nearestTarget, pickClickable,
+    // 📦 (v1.0.21) 앱 설치·삭제 자동 반영 (앱 목록 지문·자동 맞춤·삭제)
+    appsCheckNow, grumAppsCheck: appsCheckNow, doAutoSync, uninstallApp, finishUninstall, forgetApp, iconsDel,
     // 🔒 화면 고정 · 🏓 우주 아케이드
     LOCK, ARC, lockToggle, arcade: ARC,
     // 🪐 순환 멀티 페이지 · 자유 배치 · 폴더 · 위젯

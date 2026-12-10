@@ -12,19 +12,25 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.Drawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.LruCache;
 import android.net.Uri;
 import android.provider.Settings;
 import android.util.Base64;
+
+import androidx.activity.result.ActivityResult;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.ByteArrayOutputStream;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -50,8 +56,13 @@ import java.util.Set;
  *   openInApp({ open })            구름 앱 안의 화면( magic = 소드 월드, notespace = 노트 스페이스, chat = 대화 )
  *   ring() / ringClose()           다른 앱 위의 홀로그램 커맨드 링 켜기/끄기
  *   appInfo({ pkg })               그 앱의 설정 화면
- *   uninstallApp({ pkg })          그 앱의 안드로이드 삭제 확인 창 (자기 자신은 거부: self)
+ *   uninstallApp({ pkg })          그 앱의 안드로이드 삭제 확인 창 → { pkg, removed } (자기 자신: self · 기본 앱: system)
+ *   appsCheck({ fp })              앱이 깔리거나 지워졌는지 지문으로 확인 -> { changed, fp }
  *   openSystemSetting({action,pkg}) 검색한 낱말의 폰 설정 화면 (security·wifi·battery …)
+ *
+ * 📦 (v1.0.21) 앱 설치·삭제 자동 반영: PackageChangeReceiver 가 방송을 받으면
+ *   {@link #notePackageChange} 로 저장해 두고, 화면이 살아 있으면 notifyListeners("appsChanged") 로
+ *   바로 알려요. 앱이 꺼져 있는 동안 바뀐 것은 화면으로 돌아올 때 appsCheck() 지문으로 잡아요.
  */
 @CapacitorPlugin(name = "GrumLauncher")
 public class GrumLauncherPlugin extends Plugin {
@@ -77,6 +88,31 @@ public class GrumLauncherPlugin extends Plugin {
     /** 아이콘 PNG 는 한 번 구운 것을 기억해 둬요 (홈 화면을 다시 열 때 수백 장을 또 굽지 않게). */
     static final LruCache<String, String> ICON_CACHE = new LruCache<>(320);
 
+    // ── 📦 앱 설치·삭제 자동 반영 (v1.0.21) ──
+
+    /** 지금 살아 있는 런처 플러그인 — 방송을 받았을 때 화면(JS)에 바로 전해 줄 창구 */
+    private static volatile WeakReference<GrumLauncherPlugin> LIVE = new WeakReference<>(null);
+    /** 마지막으로 목록을 읽었을 때의 설치·삭제 횟수(방송을 받을 때마다 1씩 늘어요) */
+    private static volatile int appsVerSeen = -1;
+    /** 지문(fp)을 마지막으로 확인한 시각 — 방송을 놓쳤을 때의 안전망 */
+    private static volatile long fpCheckedAt = 0;
+    /** 설치·삭제를 하면 방송이 여러 개 잇달아 와서 0.35초 모아 한 번만 알려요 */
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static volatile String lastAction = "";
+    private static volatile String lastPkg = "";
+    private static boolean emitQueued = false;
+
+    @Override
+    public void load() {
+        LIVE = new WeakReference<>(this);
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        GrumLauncherPlugin p = LIVE.get();
+        if (p == this) LIVE = new WeakReference<>(null);
+    }
+
     @PluginMethod
     public void apps(final PluginCall call) {
         final boolean icons = call.getBoolean("icons", true);
@@ -84,13 +120,159 @@ public class GrumLauncherPlugin extends Plugin {
         final Context ctx = getContext();
         new Thread(() -> {
             try {
+                List<String> keys = new ArrayList<>();
+                JSArray list = listApps(ctx, icons, size, keys);
                 JSObject out = new JSObject();
-                out.put("apps", listApps(ctx, icons, size));
+                out.put("apps", list);
+                out.put("fp", fingerprintOf(keys));     // 지금 목록의 지문 — 다음에 바뀌었는지 견줘요
+                // 이 목록은 최신이에요: 이때까지 온 설치·삭제 방송은 다 반영된 것으로 봐요
+                try { appsVerSeen = prefs(ctx).getInt(KEY_APPVER, 0); } catch (Throwable ignored) { }
                 call.resolve(out);
             } catch (Exception e) {
                 call.reject("앱 목록을 읽지 못했어요");
             }
         }).start();
+    }
+
+    /**
+     * 📲 화면으로 돌아왔어요 — 그사이 앱이 깔리거나 지워졌는지 확인해요.
+     * ① 설치·삭제 방송을 받은 적이 있으면(횟수가 달라졌으면) 바로 "바뀌었어요"
+     * ② 방송을 못 받았을 수도 있으니 1분에 한 번은 목록 지문을 직접 견줘요
+     * (지문은 앱 이름·업데이트 시각을 모아 만든 값이라, 같은 목록이면 늘 같은 값이에요)
+     */
+    @PluginMethod
+    public void appsCheck(final PluginCall call) {
+        final String jsFp = call.getString("fp", "");
+        final Context ctx = getContext();
+        new Thread(() -> {
+            try {
+                JSObject out = new JSObject();
+                if (jsFp == null || jsFp.isEmpty()) {
+                    // 아직 앱 목록을 읽기 전이에요 — 첫 목록이 곧 최신이라 확인할 것이 없어요
+                    out.put("changed", false);
+                    out.put("fp", "");
+                    call.resolve(out);
+                    return;
+                }
+                int ver = prefs(ctx).getInt(KEY_APPVER, 0);
+                boolean changed = false;
+                String fp = "";
+                long now = System.currentTimeMillis();
+                if (appsVerSeen >= 0 && ver != appsVerSeen) {
+                    changed = true;
+                } else if (now - fpCheckedAt > 60000L) {
+                    fpCheckedAt = now;
+                    fp = appFingerprint(ctx);
+                    changed = !fp.isEmpty() && !fp.equals(jsFp);
+                }
+                out.put("changed", changed);
+                out.put("fp", fp);
+                out.put("ver", ver);
+                call.resolve(out);
+            } catch (Throwable e) {
+                call.reject("확인하지 못했어요");
+            }
+        }).start();
+    }
+
+    static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+    static final String KEY_APPVER = "apps_ver";   // 설치·삭제 방송을 받은 횟수
+
+    /** 🗑️ 지우거나 업데이트한 앱의 아이콘은 기억해 둔 것을 버려요 (다시 구워 새 그림으로) */
+    static void forgetIcon(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return;
+        try {
+            for (String k : new ArrayList<>(ICON_CACHE.snapshot().keySet())) {
+                if (k.equals(pkg) || k.startsWith(pkg + "@")) ICON_CACHE.remove(k);
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    /**
+     * 설치·삭제 방송을 받았어요: 횟수를 하나 늘려 저장하고(다음 확인 때 비교),
+     * 화면이 살아 있으면 JS 로 "앱이 바뀌었어요"를 보내요.
+     */
+    static void notePackageChange(Context ctx, String action, String pkg) {
+        try {
+            SharedPreferences sp = prefs(ctx);
+            sp.edit().putInt(KEY_APPVER, sp.getInt(KEY_APPVER, 0) + 1).apply();
+        } catch (Throwable ignored) { }
+        emitAppsChanged(action, pkg);
+    }
+
+    /** 잇달아 오는 방송(설치하면 ADDED·CHANGED …)을 모아 0.35초에 한 번만 알려요 */
+    static void emitAppsChanged(String action, String pkg) {
+        if (action != null && !action.isEmpty()) lastAction = action;
+        if (pkg != null && !pkg.isEmpty()) lastPkg = pkg;
+        if (emitQueued) return;
+        emitQueued = true;
+        MAIN.postDelayed(() -> {
+            emitQueued = false;
+            GrumLauncherPlugin p = LIVE.get();
+            String a = lastAction, k = lastPkg;
+            lastPkg = "";
+            if (p == null || p.getBridge() == null) return;
+            try {
+                if (!p.hasListeners("appsChanged")) return;
+                JSObject o = new JSObject();
+                o.put("action", a == null ? "" : a);
+                o.put("pkg", k == null ? "" : k);
+                o.put("at", System.currentTimeMillis());
+                p.notifyListeners("appsChanged", o);
+            } catch (Throwable ignored) { }
+        }, 350);
+    }
+
+    /** 앱 목록 지문: 앱 이름 + 마지막 업데이트 시각. 하나라도 깔리거나 지워지거나 업데이트되면 값이 달라져요. */
+    static String fingerprintOf(List<String> keys) {
+        if (keys == null) return "";
+        List<String> rows = new ArrayList<>(keys);
+        Collections.sort(rows);
+        StringBuilder sb = new StringBuilder();
+        for (String r : rows) sb.append(r).append('\n');
+        return rows.size() + ":" + Integer.toHexString(sb.toString().hashCode());
+    }
+
+    /** 지금 설치된 앱(런처에 뜨는 앱)의 지문 — 방송을 놓쳤을 때의 안전망 */
+    static String appFingerprint(Context ctx) {
+        if (ctx == null) return "";
+        try {
+            PackageManager pm = ctx.getPackageManager();
+            Intent m = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            List<ResolveInfo> rs = pm.queryIntentActivities(m, 0);
+            Set<String> seen = new HashSet<>();
+            List<String> keys = new ArrayList<>();
+            for (ResolveInfo r : rs) {
+                if (r.activityInfo == null) continue;
+                String p = r.activityInfo.packageName;
+                if (!seen.add(p)) continue;
+                long upd = -1;
+                try { upd = pm.getPackageInfo(p, 0).lastUpdateTime; } catch (Exception ignored) { }
+                keys.add(p + ':' + upd);
+            }
+            return fingerprintOf(keys);
+        } catch (Throwable e) {
+            return "";
+        }
+    }
+
+    /** 이 앱이 아직 폰에 있나 */
+    static boolean isInstalled(Context c, String pkg) {
+        if (c == null || pkg == null || pkg.isEmpty()) return false;
+        try { c.getPackageManager().getPackageInfo(pkg, 0); return true; }
+        catch (Throwable e) { return false; }
+    }
+
+    /** 이 앱이 아직 폰에 있나 (삭제 확인 창을 마치고 돌아왔는데 결과가 없을 때) */
+    @PluginMethod
+    public void isInstalled(PluginCall call) {
+        String pkg = call.getString("pkg", "");
+        JSObject o = new JSObject();
+        o.put("pkg", pkg == null ? "" : pkg);
+        o.put("installed", isInstalled(getContext(), pkg));
+        call.resolve(o);
     }
 
     /**
@@ -139,7 +321,10 @@ public class GrumLauncherPlugin extends Plugin {
      * 🪐 구름 홈 자기 자신(com.seacat.grumhome)도 목록에 넣어요 — 서랍에서 구름 홈 아이콘을 찾을 수 있게.
      * (자기 자신을 빼면 "내가 쓰는 홈 앱"이 앱 목록에서 사라져요. self=true 로 표시해 둡니다.)
      */
-    static JSArray listApps(Context ctx, boolean icons, int size) {
+    /**
+     * 런처에 뜨는 앱 목록. fpKeys 를 주면 지문(fp)에 쓸 "패키지:업데이트시각" 을 거기에 모아요.
+     */
+    static JSArray listApps(Context ctx, boolean icons, int size, List<String> fpKeys) {
         PackageManager pm = ctx.getPackageManager();
         Intent m = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         List<ResolveInfo> rs = pm.queryIntentActivities(m, 0);
@@ -167,6 +352,7 @@ public class GrumLauncherPlugin extends Plugin {
             } catch (Exception ignored) { }
             o.put("installedAt", ins);
             o.put("updatedAt", upd);
+            if (fpKeys != null) fpKeys.add(p + ':' + upd);
             if (icons) { String ic = iconData(pm, p, r.loadIcon(pm), size); if (ic != null && !ic.isEmpty()) o.put("icon", ic); }
             rows.add(o);
         }
@@ -414,16 +600,59 @@ public class GrumLauncherPlugin extends Plugin {
      * 🗑️ 앱 제거: 안드로이드 표준 삭제 확인 창(ACTION_DELETE)을 띄워요.
      * 실제로 지우는 건 주인이 그 창에서 한 번 더 눌러야 해요 — 런처가 대신 지우지 않아요.
      * 런처 자기 자신은 지우지 못하게 막아요 (기본 홈으로 쓰는 중이면 홈이 사라져요).
+     *
+     * ⚠ (v1.0.21) v1.0.20 까지는 REQUEST_DELETE_PACKAGES 권한도, 결과 확인도 없었어요.
+     *   그래서 "삭제하기"를 누르면 startActivity 는 멀쩡히 성공(예외 없음)하는데
+     *   패키지 설치 관리자가 '권한 없음'으로 **조용히 버려서** 확인 창이 아예 안 떴어요.
+     *   (targetSdk 29+ 부터 이 권한이 없으면 ACTION_DELETE 는 무시돼요 — Manifest 에 권한을 넣었어요)
+     *   이제 창을 띄우고, 돌아왔을 때 **진짜 지워졌는지** 폰에 물어 그대로 돌려줘요.
      */
     @PluginMethod
-    public void uninstallApp(PluginCall call) {
-        String pkg = call.getString("pkg", "");
+    public void uninstallApp(final PluginCall call) {
+        final String pkg = call.getString("pkg", "");
         if (pkg == null || pkg.isEmpty()) { call.reject("pkg 가 필요해요"); return; }
-        if (pkg.equals(getContext().getPackageName())) { call.reject("self"); return; }
+        final Context ctx = getContext();
+        if (pkg.equals(ctx.getPackageName())) { call.reject("self"); return; }
+        PackageManager pm = ctx.getPackageManager();
+        // 폰에 원래 깔린 기본 앱은 삭제 창이 뜨지 않아요 (지울 수 없어요) — 업데이트된 기본 앱은 지울 수 있어요
+        try {
+            ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+            boolean system = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
+            boolean updated = (ai.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0;
+            if (system && !updated) { call.reject("system"); return; }
+        } catch (Exception e) {
+            call.reject(isInstalled(ctx, pkg) ? "삭제 화면을 열지 못했어요" : "missing");
+            return;
+        }
+        // 이 권한이 없으면 안드로이드가 삭제 요청을 조용히 무시해요 (창조차 안 떠요)
+        try {
+            if (ctx.checkSelfPermission("android.permission.REQUEST_DELETE_PACKAGES") != PackageManager.PERMISSION_GRANTED) {
+                call.reject("no_permission");
+                return;
+            }
+        } catch (Throwable ignored) { }
         Intent i = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg));
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try { getContext().startActivity(i); call.resolve(); }
-        catch (Exception e) { call.reject("삭제 화면을 열지 못했어요"); }
+        try {
+            // 삭제 확인 창을 마치고 런처로 돌아오면 uninstallFinished 로 결과가 와요
+            startActivityForResult(call, i, "uninstallFinished");
+        } catch (Exception e) {
+            call.reject("삭제 화면을 열지 못했어요");
+        }
+    }
+
+    /** 삭제 확인 창을 마치고 돌아왔어요 — 폰에 물어 "진짜 지워졌나"를 그대로 돌려줘요 */
+    @ActivityCallback
+    private void uninstallFinished(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        String pkg = call.getString("pkg", "");
+        Context ctx = getContext();
+        boolean gone = pkg == null || pkg.isEmpty() || !isInstalled(ctx, pkg);
+        if (gone) forgetIcon(pkg);       // 다시 깔면 새 그림으로
+        JSObject o = new JSObject();
+        o.put("pkg", pkg == null ? "" : pkg);
+        o.put("removed", gone);
+        call.resolve(o);
     }
 
     // ── ⚙️ 시스템 설정 바로가기 ──

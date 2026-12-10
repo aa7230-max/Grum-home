@@ -73,6 +73,21 @@
             </intent-filter>
         </receiver>
 
+        <!-- 📦 앱을 깔거나 지우면 런처가 바로 알아채요 (새로고침 단추 없이 목록·홈·독·궤도가 따라 바뀌어요).
+             앱이 꺼져 있어도 시스템이 이 방송은 깨워서 보내 주므로, 그사이 바뀐 것도 놓치지 않아요. -->
+        <receiver
+            android:name=".PackageChangeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.PACKAGE_ADDED" />
+                <action android:name="android.intent.action.PACKAGE_REMOVED" />
+                <action android:name="android.intent.action.PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.PACKAGE_CHANGED" />
+                <action android:name="android.intent.action.PACKAGE_FULLY_REMOVED" />
+                <data android:scheme="package" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -98,6 +113,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 📲 새 판 설치 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 🗑️ 앱 삭제 요청(ACTION_DELETE). 이게 없으면 안드로이드가 **조용히 무시**해서
+         '이 앱을 삭제할까요?' 창이 아예 뜨지 않아요 (targetSdk 29+ 부터 필수). -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- 📅 월간 달력 위젯: 폰 캘린더(삼성·구글)를 직접 읽어요 -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- 🌤 날씨 칩: 마지막으로 알려진 대략적인 위치 -->
@@ -118,6 +136,8 @@
 
     <queries>
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
+        <!-- 🗑️ 삭제 확인 창(패키지 설치 관리자)을 찾아 열 수 있게 -->
+        <intent><action android:name="android.intent.action.DELETE" /><data android:scheme="package" /></intent>
         <intent><action android:name="android.speech.RecognitionService" /></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <package android:name="com.seacat.clover" />

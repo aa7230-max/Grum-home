@@ -122,6 +122,14 @@ public class MainActivity extends BridgeActivity {
         super.onResume();
         inst = this; launcherActive = true;
         GrumWidgetPlugin.onAppStart(this);
+        // 📦 그사이 앱을 깔거나 지웠는지 웹에 확인시켜요 (새로고침 단추 없이 자동 반영).
+        //    삭제 확인 창에서 돌아왔을 때도 이 길로 결과를 주워요 — WebView 의 visibilitychange 는
+        //    기기마다 안 올 때가 있어서(그래서 v1.0.20 까지는 수동 새로고침이 필요했어요) 폰이 직접 불러요.
+        try {
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                try { runJs("window.grumAppsCheck&&window.grumAppsCheck()"); } catch (Throwable ignored) { }
+            }, 400L);
+        } catch (Throwable ignored) { }
         // ♿ 덮어 설치 뒤 '설정은 켜졌는데 연결이 끊긴' 상태면 한 번 알려 줘요.
         //   (재바인딩이 조금 늦을 수 있으니 2.5초 기다렸다가 **그때도** 끊겨 있을 때만 — 거짓 경보 방지)
         try {
