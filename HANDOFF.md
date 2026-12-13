@@ -2,6 +2,19 @@
 
 이 저장소는 **구름 홈** 앱 하나만 담아요. 구름 AI 앱(`aa7230-max/clover`)과는 다른 패키지(`com.seacat.grumhome`)라 나란히 설치돼요.
 
+## v1.0.22 (2026-12-13) — 📌 다른 앱이 보내는 바로가기 받기
+
+승룡님 제보 — 아이콘 꾸미기 앱에서 '홈 화면에 추가'를 누르면 "이 홈 화면 앱은 바로가기 추가를 지원하지 않아요".
+
+- 원인: 구름 홈에 `ACTION_CONFIRM_PIN_SHORTCUT` 을 받는 화면이 없어서 `ShortcutManager.isRequestPinShortcutSupported()` 가 false 였어요.
+- `PinShortcutActivity` (새) — 투명 창에 「구름 홈에 추가할까요?」를 띄우고, 「추가」면 `PinItemRequest.accept()`.
+- `GrumShortcuts` (새) — 받은 바로가기를 `grum_shortcuts` prefs 에 기억(이름·192px 아이콘·보낸 앱·id). 앱 목록에 키 `sc:보낸앱/id` 로 끼워 넣어요.
+  · 실행: `LauncherApps.startShortcut` (구름 홈이 기본 홈일 때만 시스템이 허락해요) · 지우기: 메뉴의 '🗑️ 바로가기 지우기' → 고정도 풀어요
+  · 보낸 앱을 지우면 그 앱의 바로가기도 함께 빠져요(`PackageChangeReceiver`).
+- `LegacyShortcutReceiver` (새) — 옛 `INSTALL_SHORTCUT` 방송도 받아요.
+- 화면(JS): 새 바로가기는 지금 페이지 빈칸 → 다른 페이지 → 한 장 늘려서(최대 6장) 놓아요 (`takeNewShortcuts`).
+- ⚠ 이 판은 아직 서명 빌드 전이에요. `grum-home.jks` 로 서명해야 예전 판 위에 덮여 설치돼요(배치 유지). 릴리스를 올린 뒤에 `version.json` 을 22 로 올려 주세요.
+
 ## v1.0.21 (2026-12-10)
 
 승룡님 실기기 제보 — "**구름 홈에서 앱 삭제해도 삭제가 안 되는 문제**", "**새 앱을 설치하거나 삭제해도 수동 새로고침해야만 반영되는 문제**".

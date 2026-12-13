@@ -252,6 +252,7 @@ public class GrumLauncherPlugin extends Plugin {
                 try { upd = pm.getPackageInfo(p, 0).lastUpdateTime; } catch (Exception ignored) { }
                 keys.add(p + ':' + upd);
             }
+            try { GrumShortcuts.fpKeys(ctx, keys); } catch (Throwable ignored) { }
             return fingerprintOf(keys);
         } catch (Throwable e) {
             return "";
@@ -263,6 +264,15 @@ public class GrumLauncherPlugin extends Plugin {
         if (c == null || pkg == null || pkg.isEmpty()) return false;
         try { c.getPackageManager().getPackageInfo(pkg, 0); return true; }
         catch (Throwable e) { return false; }
+    }
+
+    /** 📌 아직 홈에 놓지 않은 새 바로가기 키들 (가져가면 비워요) */
+    @PluginMethod
+    public void takeNewShortcuts(PluginCall call) {
+        JSObject o = new JSObject();
+        try { o.put("keys", new JSArray(GrumShortcuts.takeNew(getContext()).toString())); }
+        catch (Throwable e) { o.put("keys", new JSArray()); }
+        call.resolve(o);
     }
 
     /** 이 앱이 아직 폰에 있나 (삭제 확인 창을 마치고 돌아왔는데 결과가 없을 때) */
@@ -293,7 +303,8 @@ public class GrumLauncherPlugin extends Plugin {
                         String p = pkgs.getString(i);
                         if (p == null || p.isEmpty()) continue;
                         String ic = null;
-                        try { ic = iconData(pm, p, activityIcon(pm, p), size); } catch (Exception ignored) { }
+                        if (GrumShortcuts.isKey(p)) { try { ic = GrumShortcuts.icon(ctx, p); } catch (Throwable ignored) { } }
+                        else try { ic = iconData(pm, p, activityIcon(pm, p), size); } catch (Exception ignored) { }
                         map.put(p, ic == null ? "" : ic);
                     }
                 }
@@ -356,6 +367,8 @@ public class GrumLauncherPlugin extends Plugin {
             if (icons) { String ic = iconData(pm, p, r.loadIcon(pm), size); if (ic != null && !ic.isEmpty()) o.put("icon", ic); }
             rows.add(o);
         }
+        // 📌 다른 앱이 보낸 바로가기도 앱처럼 끼워 넣어요 (키가 "sc:" 로 시작)
+        try { rows.addAll(GrumShortcuts.rows(ctx, icons, fpKeys)); } catch (Throwable ignored) { }
         Collections.sort(rows, (a, b) -> a.getString("label", "").compareToIgnoreCase(b.getString("label", "")));
         JSArray arr = new JSArray();
         for (JSObject o : rows) arr.put(o);
@@ -367,6 +380,11 @@ public class GrumLauncherPlugin extends Plugin {
         String pkg = call.getString("pkg", "");
         String act = call.getString("act", "");
         if (pkg == null || pkg.isEmpty()) { call.reject("pkg 가 필요해요"); return; }
+        if (GrumShortcuts.isKey(pkg)) {
+            String why = GrumShortcuts.launch(getContext(), pkg);
+            if (why == null) call.resolve(); else call.reject(why);
+            return;
+        }
         Intent launch = null;
         if (act != null && !act.isEmpty()) {
             launch = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -590,6 +608,8 @@ public class GrumLauncherPlugin extends Plugin {
     public void appInfo(PluginCall call) {
         String pkg = call.getString("pkg", "");
         if (pkg == null || pkg.isEmpty()) { call.reject("pkg 가 필요해요"); return; }
+        if (GrumShortcuts.isKey(pkg)) pkg = GrumShortcuts.sourcePkg(getContext(), pkg);
+        if (pkg == null || pkg.isEmpty()) { call.reject("missing"); return; }
         Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg));
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try { getContext().startActivity(i); call.resolve(); }
@@ -613,6 +633,17 @@ public class GrumLauncherPlugin extends Plugin {
         if (pkg == null || pkg.isEmpty()) { call.reject("pkg 가 필요해요"); return; }
         final Context ctx = getContext();
         if (pkg.equals(ctx.getPackageName())) { call.reject("self"); return; }
+        // 📌 바로가기는 앱을 지우지 않고 홈에서만 빼요 (보낸 앱은 그대로)
+        if (GrumShortcuts.isKey(pkg)) {
+            boolean had = GrumShortcuts.remove(ctx, pkg);
+            JSObject o = new JSObject();
+            o.put("pkg", pkg);
+            o.put("removed", true);
+            o.put("shortcut", true);
+            if (!had) o.put("missing", true);
+            call.resolve(o);
+            return;
+        }
         PackageManager pm = ctx.getPackageManager();
         // 폰에 원래 깔린 기본 앱은 삭제 창이 뜨지 않아요 (지울 수 없어요) — 업데이트된 기본 앱은 지울 수 있어요
         try {

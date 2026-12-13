@@ -801,11 +801,13 @@
   function finishUninstall(pkg, removed) {
     if (uninstalling === pkg) uninstalling = '';
     if (!removed) { toast('그대로 있어요 (삭제를 취소했어요)'); return; }
+    const isSc = String(pkg || '').indexOf('sc:') === 0;
     const i = S.apps.findIndex(x => x.pkg === pkg);
     if (i >= 0) S.apps.splice(i, 1);
     S.byPkg.delete(pkg);
     forgetApp(pkg);
-    toast('앱을 지웠어요');
+    if (isSc) iconsDel([pkg]).catch(() => { });
+    toast(isSc ? '바로가기를 지웠어요' : '앱을 지웠어요');
     autoSyncSoon(0);            // 🆕 최신 다운 앱·아이콘까지 폰과 한 번 더 맞춰요
   }
   /* 돌아왔는데 결과가 안 왔으면 폰에 직접 물어봐요 (목록은 아직 예전 것일 수 있어요) */
@@ -854,7 +856,8 @@
       if (gone.length) { try { renderHome(); renderDock(); ensureOrb(); } catch (e) { } }
       await ensureIcons(false);          // 새로 깐·바뀐 앱의 아이콘만 채워요 (전부 다시 굽지 않아요)
       if (S.view === 'drawer') { renderCats(); renderAll(); gridDirty = false; }
-      const added = list.filter(a => !before.has(a.pkg) && String(a.pkg || '').indexOf('grum://') !== 0);
+      placeNewShortcuts();                // 📌 방금 받은 바로가기를 홈 빈칸에 놓아요
+      const added = list.filter(a => !before.has(a.pkg) && !a.sc && String(a.pkg || '').indexOf('grum://') !== 0);
       if (added.length) toast((added.length > 1 ? '새 앱 ' + added.length + '개를' : '새 앱 ' + labelOf(added[0]) + '을') + ' 등록했어요');
     } catch (e) {
       console.warn('[구름 홈] 앱 목록 자동 반영 실패', e);
@@ -868,6 +871,7 @@
     if (!L || !L.addListener) return;
     try {
       L.addListener('appsChanged', ev => {
+        if (ev && ev.action === 'SHORTCUT_ADDED') { pullNewShortcuts(); return; }
         if (uninstalling) return;          // 삭제 창에서 돌아오는 중 — 그 흐름이 정리해요
         autoSyncSoon(ev && ev.at && Date.now() - ev.at > 3000 ? 0 : 180);
       });
@@ -881,10 +885,68 @@
       try { const r = await L.appsCheck({ fp: S.appsFp }); changed = !!(r && r.changed); } catch (e) { }
     }
     if (changed) autoSyncSoon(0);
+    await pullNewShortcuts();              // 📌 런처가 꺼져 있는 사이 받은 바로가기도 놓아요
     await settleUninstall();               // 삭제 창에서 돌아왔는데 결과가 없으면 여기서 확인해요
     return changed;
   }
   window.grumAppsCheck = appsCheckNow;
+
+  /* ── 📌 다른 앱이 보낸 바로가기 (v1.0.22) ──
+     아이콘 꾸미기 앱 같은 앱이 '홈 화면에 추가'를 보내면 폰이 「구름 홈에 추가할까요?」 창을 띄우고,
+     「추가」를 누르면 바로가기가 앱 목록에 "sc:…" 키로 끼어 들어와요. 여기서는 그걸 홈 빈칸에 놓아요.
+     (지금 보는 페이지 → 다른 페이지 순서, 모두 차 있으면 페이지를 한 장 늘려요. 최대 6장) */
+  let scPending = [];
+  async function pullNewShortcuts() {
+    if (!isNative || !L || !L.takeNewShortcuts) return;
+    try {
+      const r = await L.takeNewShortcuts();
+      for (const k of ((r && r.keys) || [])) if (k && scPending.indexOf(k) < 0) scPending.push(String(k));
+    } catch (e) { }
+    if (!scPending.length) return;
+    if (scPending.some(k => !(S.byPkg && S.byPkg.has(k)))) autoSyncSoon(0);   // 목록에 아직 없어요 — 읽고 나서 놓아요
+    else placeNewShortcuts();
+  }
+  function onHomeAlready(pkg) {
+    for (let p = 1; p <= (S.pages || 0); p++) {
+      for (const e of pageList(p)) {
+        if (e.t === 'app' && e.pkg === pkg) return true;
+        if (e.t === 'folder' && (e.apps || []).indexOf(pkg) >= 0) return true;
+      }
+    }
+    return false;
+  }
+  function placeNewShortcuts() {
+    if (!scPending.length || !S.layout || !S.layout.map) return;
+    const placed = [];
+    const keep = [];
+    for (const key of scPending) {
+      const a = S.byPkg && S.byPkg.get(key);
+      if (!a) continue;                                   // 목록을 읽었는데도 없으면(그새 지움) 버려요
+      if (onHomeAlready(key)) continue;
+      const order = [];
+      const cur = Math.max(1, Math.min(S.pages || 1, (P && P.i >= 1 ? P.i : S.page) || 1));
+      order.push(cur);
+      for (let p = 1; p <= (S.pages || 0); p++) if (p !== cur) order.push(p);
+      let done = false;
+      for (const p of order) {
+        if (!Array.isArray(S.layout.map[p])) S.layout.map[p] = [];
+        const at = firstFreeIn(S.layout.map[p], 1, 1);
+        if (at >= 0) { S.layout.map[p].push({ t: 'app', pkg: key, idx: at }); done = true; break; }
+      }
+      if (!done && (S.pages || 0) < 6) {
+        S.pages = (S.pages || 0) + 1;
+        S.layout.map[S.pages] = [{ t: 'app', pkg: key, idx: 0 }];
+        done = true;
+      }
+      if (done) placed.push(a); else keep.push(key);
+    }
+    scPending = keep;
+    if (!placed.length) return;
+    saveLayout();
+    try { renderHome(); markSegs && markSegs(); } catch (e) { }
+    ensureIcons(false);
+    toast(placed.length > 1 ? ('바로가기 ' + placed.length + '개를 홈에 놓았어요') : ('바로가기 「' + labelOf(placed[0]) + '」을(를) 홈에 놓았어요'));
+  }
   /* 지운 앱의 흔적 정리: 홈 배치(모음 포함)·하단 독·궤도·최근 목록에서 빼요.
      남겨 두면 보이지 않는 칸이 자리를 차지해요. quiet 면 다시 그리는 일은 미뤄요. */
   function forgetApp(pkg, quiet) {
@@ -4101,7 +4163,11 @@
     }
     if (L && L.launchApp) {
       try { await L.launchApp({ pkg: a.pkg, act: a.act || '' }); toast(labelOf(a) + ' 열었어요'); return; }
-      catch (e) { toast(labelOf(a) + '을(를) 열지 못했어요'); return; }
+      catch (e) {
+        const code = String((e && (e.code || e.message)) || '');
+        if (a.sc && code.indexOf('not_default_home') >= 0) { toast('바로가기는 구름 홈이 기본 홈 앱일 때 열려요'); return; }
+        toast(labelOf(a) + '을(를) 열지 못했어요'); return;
+      }
     }
     toast('미리보기예요 · 폰 앱에서는 ' + labelOf(a) + '이(가) 열려요');
   }
@@ -6985,7 +7051,7 @@
     if (L && L.appInfo && !a.built) box.appendChild(mk('앱 정보', () => L.appInfo({ pkg: a.pkg }).catch(() => { })));
     // 🗑️ 제거하기 — 안드로이드 삭제 확인 창이 떠요 (기본 앱·런처 자신·내장 바로가기는 빼요)
     if (!a.built && !a.sys && !a.self && a.pkg !== 'com.seacat.grumhome' && String(a.pkg || '').indexOf('grum://') !== 0) {
-      const del = mk('🗑️ 제거하기', () => uninstallApp(a));
+      const del = mk(a.sc ? '🗑️ 바로가기 지우기' : '🗑️ 제거하기', () => uninstallApp(a));
       del.style.cssText += ';color:#ffd9d9;background:rgba(255,110,110,.16);border-color:rgba(255,130,130,.42)';
       box.appendChild(del);
     }
@@ -7141,6 +7207,7 @@
     // 5) 진짜 앱 목록 (폰 플러그인이 응답하지 않아도 8초 뒤엔 다음 단계로 넘어가요)
     await step('loadApps', () => waitMax(loadApps(false), 8000));
     await step('renderAfterApps', () => { renderHome(); renderDock(); });
+    await step('newShortcuts', () => waitMax(pullNewShortcuts(), 3000));   // 📌 꺼져 있는 사이 받은 바로가기
     await step('refreshNotifs', () => waitMax(refreshNotifs(), 5000));
     await step('loadCal', () => waitMax(loadCal(false), 5000));
     await step('calTimer', () => setInterval(() => { if (!document.hidden) loadCal(false); }, 15 * 60000));

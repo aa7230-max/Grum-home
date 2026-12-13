@@ -30,6 +30,11 @@ public class PackageChangeReceiver extends BroadcastReceiver {
         } catch (Throwable ignored) { }
         // 아이콘은 한 번 구운 것을 기억해 두므로, 지우거나 업데이트한 앱은 기억을 비워요
         if (!pkg.isEmpty()) GrumLauncherPlugin.forgetIcon(pkg);
+        // 📌 (v1.0.22) 앱이 완전히 지워지면 그 앱이 보낸 바로가기도 함께 지워요 (업데이트 중엔 그대로)
+        if (Intent.ACTION_PACKAGE_FULLY_REMOVED.equals(action)
+            || (Intent.ACTION_PACKAGE_REMOVED.equals(action) && !i.getBooleanExtra(Intent.EXTRA_REPLACING, false))) {
+            GrumShortcuts.dropPackage(c, pkg);
+        }
         GrumLauncherPlugin.notePackageChange(c, action, pkg);
     }
 }

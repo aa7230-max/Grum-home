@@ -42,6 +42,31 @@
             </intent-filter>
         </activity>
 
+        <!-- 📌 (v1.0.22) 다른 앱이 '홈 화면에 바로가기 추가'를 보내면 여기서 받아요.
+             이 화면이 있어야 ShortcutManager.isRequestPinShortcutSupported() 가 true 가 돼요
+             (아이콘 꾸미기 앱 등). 투명 창이라 런처를 앞으로 끌어오지 않아요. -->
+        <activity
+            android:name=".PinShortcutActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
+            </intent-filter>
+        </activity>
+
+        <!-- 📌 옛 방식 바로가기 방송 (오래된 앱용) -->
+        <receiver
+            android:name=".LegacyShortcutReceiver"
+            android:exported="true"
+            android:permission="com.android.launcher.permission.INSTALL_SHORTCUT">
+            <intent-filter>
+                <action android:name="com.android.launcher.action.INSTALL_SHORTCUT" />
+            </intent-filter>
+        </receiver>
+
         <!-- ✋ 앱 밖 손 시뮬레이션: 카메라로 손을 보는 동안만 켜지는 포그라운드 서비스 -->
         <service
             android:name=".OverlayService"
