@@ -3544,7 +3544,7 @@
     const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
     const c = cv.getContext('2d');
     try {
-      c.filter = 'hue-rotate(200deg) saturate(1.5) brightness(1.45)';
+      c.filter = document.documentElement.hasAttribute('data-char') ? 'none' : 'hue-rotate(200deg) saturate(1.5) brightness(1.45)';   // 🐱 새 캐릭터는 본래 색 그대로
       c.drawImage(src, 0, 0, w, h);
       c.filter = 'none';
       // 앱의 파란-보라 덧씌우기 (mix-blend-mode: color)
