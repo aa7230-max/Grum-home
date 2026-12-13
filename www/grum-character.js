@@ -89,7 +89,7 @@
     function jump(p) { if (st.jumpY <= 0.01) st.jumpV = p || 1; }
     function talk(on, ms) { st.talking = !!on; st.talkUntil = on ? performance.now() + (ms || 60000) : 0; if (!on) { st.mouth = ''; showFace(); } }
     const say = (text) => talk(true, Math.min(12000, 700 + String(text || '').length * 85));
-    const wave = (ms) => { st.waveUntil = performance.now() + (ms || 1600); };
+    const wave = (ms) => { st.waveUntil = performance.now() + (ms || 1600); if (!L.arm_r) { setMood('happy', ms || 1600); jump(0.6); } };   // 팔 레이어가 없는 정면 그림은 기쁘게 통 튀어요
     const pat = () => { st.patUntil = performance.now() + 1200; setMood('happy', 2200); };
     const walk = (on) => { st.walking = !!on; };
     const look = (x, y) => { st.tx = Math.max(-1, Math.min(1, x || 0)); st.ty = Math.max(-1, Math.min(1, y || 0)); };
