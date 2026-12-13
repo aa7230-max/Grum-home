@@ -2,6 +2,16 @@
 
 이 저장소는 **구름 홈** 앱 하나만 담아요. 구름 AI 앱(`aa7230-max/clover`)과는 다른 패키지(`com.seacat.grumhome`)라 나란히 설치돼요.
 
+## (브랜치 `feat/jelly-cat-character`, 아직 main 아님) — 🐱 젤리 고양이 구름이
+
+승룡님 요청 — 구름·구름홈·구름앱·구름펫 캐릭터를 새 젤리 고양이로 모두 교체. 구름 앱(clover) PR 과 짝이에요.
+- `www/img/red/idle_c_rest_{open,blink}.webp` 를 같은 이름·크기(108×240)로 교체. 예전 그림은 `characters/classic/red/`(www 밖, APK에 안 들어감).
+- `www/grum-character.js`(구름 앱과 같은 파일) — `<html data-char>` 를 달아 예전 파란 색 입히기를 꺼요. `launcher.html`·`index.html` `</head>` 앞 한 줄.
+- `launcher.js` 가운데 구름이 색 입히기 한 줄: 새 캐릭터면 `filter:none`.
+- 위젯 그림 `solar_widget_art.png` 다시 구움(`make-solar-widget-art.py` 가 ACTIVE 가 classic 일 때만 청록 물들이기).
+- 되돌리기: `characters/classic/red/*.webp` 를 `www/img/red/` 로 복사하고 `grum-character.js` 의 `ACTIVE` 를 `'classic'` 으로.
+- 2차(승룡님 요청): 기본 모습을 **정면**으로, 크기를 **작게** 다시 구웠어요. `www/characters/jelly-cat/`(정면 레이어 팩)을 넣어 **홈 화면에서 46px 고양이가 가끔 몇 걸음씩 걷고, 앱을 누르면 그 옆으로 걸어와요**(`#dock` 이 있는 화면만, `?solar=1` 위젯 창 제외, 손가락을 막지 않게 `pointer-events:none`, 끄기 `localStorage['grum.walker']='off'`). 네이티브(`OverlayService` 등)는 안 건드렸어요.
+
 ## v1.0.25 (2026-12-14) — 위젯 자리에서 그대로 펼쳐지는 태양계 하나
 
 승룡님 제보(1.0.24) — 위젯 그림과 펼친 태양계가 화면 위·가운데 두 군데로 따로 보였어요.

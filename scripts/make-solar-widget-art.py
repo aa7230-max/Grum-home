@@ -7,7 +7,7 @@ android/app/src/main/res/drawable-nodpi/solar_widget_art.png 로 저장해요.
 실행: python3 scripts/make-solar-widget-art.py
 """
 import math
-import os
+import os, re
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -171,7 +171,10 @@ def main():
     canvas.alpha_composite(ring)
 
     # 6) 구름이 (앱과 같은 흉상 + 청록 물들이기)
-    pet = tint(bust(Image.open(SRC).convert('RGBA')))
+    # 🐱 새 캐릭터(www/grum-character.js 의 ACTIVE 가 classic 이 아님)면 본래 색 그대로
+    _act = re.search(r"const ACTIVE = '([a-z0-9-]+)'", open(os.path.join(ROOT, 'www/grum-character.js'), encoding='utf-8').read()) if os.path.exists(os.path.join(ROOT, 'www/grum-character.js')) else None
+    pet = bust(Image.open(SRC).convert('RGBA'))
+    if not _act or _act.group(1) == 'classic': pet = tint(pet)
     ar = pet.width / pet.height
     pw, ph = int(h * ar), int(h)
     pet = pet.resize((pw, ph), Image.LANCZOS)
