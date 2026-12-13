@@ -1,0 +1,201 @@
+{
+ "id": "jelly-cat",
+ "name": "젤리 고양이 구름이 (정면)",
+ "version": 2,
+ "pose": "front",
+ "canvas": [
+  301,
+  478
+ ],
+ "glow": {
+  "color": "rgba(255,214,170,.85)",
+  "outer": "rgba(255,170,130,.45)"
+ },
+ "headMotion": false,
+ "layers": [
+  {
+   "id": "tail",
+   "src": "front/layers/tail.png",
+   "group": "pet",
+   "pivot": [
+    94,
+    409
+   ]
+  },
+  {
+   "id": "leg_l",
+   "src": "front/layers/leg_l.png",
+   "group": "pet",
+   "pivot": [
+    118,
+    400
+   ]
+  },
+  {
+   "id": "leg_r",
+   "src": "front/layers/leg_r.png",
+   "group": "pet",
+   "pivot": [
+    186,
+    400
+   ]
+  },
+  {
+   "id": "body",
+   "src": "front/layers/body.png",
+   "group": "pet",
+   "pivot": [
+    150,
+    454
+   ]
+  }
+ ],
+ "headPivot": [
+  150,
+  260
+ ],
+ "face": {
+  "base": [
+   "front/face/eyes.png",
+   "front/face/nose.png"
+  ],
+  "blink": "front/expressions/closed.png",
+  "mouths": {
+   "ah": "front/face/mouth_ah.png",
+   "oh": "front/face/mouth_oh.png",
+   "smile": "front/face/mouth_smile.png"
+  }
+ },
+ "expressions": {
+  "neutral": null,
+  "closed": "front/expressions/closed.png",
+  "happy": "front/expressions/happy.png",
+  "sleepy": "front/expressions/sleepy.png",
+  "wave": "front/expressions/wave.png",
+  "wink": "front/expressions/wink.png",
+  "excited": "front/expressions/excited.png",
+  "surprised": "front/expressions/surprised.png",
+  "sad": "front/expressions/sad.png",
+  "bigsmile": "front/expressions/bigsmile.png",
+  "pout": "front/expressions/pout.png"
+ },
+ "moods": {
+  "neutral": {
+   "face": "neutral",
+   "bob": 1.0,
+   "speed": 1.0,
+   "arms": 0.4,
+   "tail": 1.0
+  },
+  "curious": {
+   "face": "neutral",
+   "bob": 1.0,
+   "speed": 1.0,
+   "arms": 0.5,
+   "tail": 1.2,
+   "tilt": -5
+  },
+  "happy": {
+   "face": "happy",
+   "bob": 1.4,
+   "speed": 1.3,
+   "arms": 1.0,
+   "tail": 1.6,
+   "kick": 1
+  },
+  "love": {
+   "face": "bigsmile",
+   "bob": 1.5,
+   "speed": 1.2,
+   "arms": 1.0,
+   "tail": 1.8,
+   "kick": 1
+  },
+  "excited": {
+   "face": "excited",
+   "bob": 1.8,
+   "speed": 1.7,
+   "arms": 1.3,
+   "tail": 2.0,
+   "kick": 1
+  },
+  "playful": {
+   "face": "wink",
+   "bob": 1.3,
+   "speed": 1.3,
+   "arms": 0.9,
+   "tail": 1.6
+  },
+  "shy": {
+   "face": "wave",
+   "bob": 0.8,
+   "speed": 0.9,
+   "arms": 0.3,
+   "tail": 0.8,
+   "tilt": 6
+  },
+  "surprised": {
+   "face": "surprised",
+   "bob": 0.6,
+   "speed": 1.0,
+   "arms": 1.6,
+   "tail": 0.6,
+   "jump": 1
+  },
+  "sleepy": {
+   "face": "sleepy",
+   "bob": 0.5,
+   "speed": 0.5,
+   "arms": 0.15,
+   "tail": 0.4,
+   "tilt": 8,
+   "sink": 10
+  },
+  "sad": {
+   "face": "sad",
+   "bob": 0.4,
+   "speed": 0.6,
+   "arms": 0.15,
+   "tail": 0.3,
+   "tilt": 5,
+   "sink": 8
+  },
+  "pout": {
+   "face": "pout",
+   "bob": 0.6,
+   "speed": 0.8,
+   "arms": 0.2,
+   "tail": 2.2,
+   "tilt": -4
+  },
+  "closed": {
+   "face": "closed",
+   "bob": 0.7,
+   "speed": 0.7,
+   "arms": 0.3,
+   "tail": 0.8
+  }
+ },
+ "aliases": {
+  "joy": "happy",
+  "curiosity": "curious",
+  "surprise": "surprised",
+  "serious": "neutral",
+  "lonely": "sad",
+  "bored": "sleepy",
+  "worried": "sad",
+  "angry": "pout",
+  "cry": "sad",
+  "fluster": "shy",
+  "smirk": "playful",
+  "laugh": "love",
+  "cheer": "excited",
+  "think": "curious",
+  "listen": "curious",
+  "idle": "neutral",
+  "base": "neutral",
+  "blank": "neutral",
+  "shock": "surprised",
+  "threat": "pout"
+ }
+}

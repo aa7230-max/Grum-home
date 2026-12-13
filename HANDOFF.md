@@ -10,6 +10,7 @@
 - `launcher.js` 가운데 구름이 색 입히기 한 줄: 새 캐릭터면 `filter:none`.
 - 위젯 그림 `solar_widget_art.png` 다시 구움(`make-solar-widget-art.py` 가 ACTIVE 가 classic 일 때만 청록 물들이기).
 - 되돌리기: `characters/classic/red/*.webp` 를 `www/img/red/` 로 복사하고 `grum-character.js` 의 `ACTIVE` 를 `'classic'` 으로.
+- 2차(승룡님 요청): 기본 모습을 **정면**으로, 크기를 **작게** 다시 구웠어요. `www/characters/jelly-cat/`(정면 레이어 팩)을 넣어 **홈 화면에서 46px 고양이가 가끔 몇 걸음씩 걷고, 앱을 누르면 그 옆으로 걸어와요**(`#dock` 이 있는 화면만, `?solar=1` 위젯 창 제외, 손가락을 막지 않게 `pointer-events:none`, 끄기 `localStorage['grum.walker']='off'`). 네이티브(`OverlayService` 등)는 안 건드렸어요.
 
 ## v1.0.25 (2026-12-14) — 위젯 자리에서 그대로 펼쳐지는 태양계 하나
 
