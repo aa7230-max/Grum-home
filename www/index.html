@@ -662,10 +662,8 @@
   html.solar, html.solar body { background: transparent !important; }
   html.solar #bg, html.solar #top, html.solar #dots, html.solar #dock, html.solar #drawer, html.solar #dim,
   html.solar #pager > .page:not(#page0), html.solar #orbcount { display: none !important; }
-  html.solar body::before { content: ''; position: fixed; inset: 0; z-index: 0; pointer-events: none;
-    background: radial-gradient(80% 58% at 50% 46%, rgba(3,8,18,.80) 0%, rgba(3,8,18,.58) 45%, rgba(3,8,18,.20) 78%, rgba(3,8,18,0) 100%);
-    opacity: 0; transition: opacity 420ms ease-out; }
-  html.solar.solar-on body::before { opacity: 1; }
+  /* (v1.0.24) 어두운 덧칠 없이 원래 홈 화면 위에 그대로 떠요 */
+  html.solar #stage, html.solar #pager, html.solar .page, html.solar #orbitwrap, html.solar .view { background: transparent !important; }
   html.solar #fx { opacity: 0; transition: opacity 420ms ease-out 160ms; }
   html.solar.solar-on #fx { opacity: 1; }
   html.solar #orbitwrap { margin-top: 0; }

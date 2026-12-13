@@ -823,7 +823,10 @@ public class GrumAgentService extends AccessibilityService {
             }
             if (s.dragStroke == null) return "";
             // 최근에 실제로 움직인 속도를 기억해 둬요: 떼는 순간 관성(플링)으로 넘겨 주려고요
-            if (Math.abs(vx) > 0.05f || Math.abs(vy) > 0.05f) {
+            if (phase == 2) {
+                // (v1.0.24) 떼는 순간 손이 보낸 속도를 그대로 써요 — 0이면 관성 없이 그 자리에서 멈춰요
+                s.dragVX = vx; s.dragVY = vy; s.dragVAt = android.os.SystemClock.uptimeMillis();
+            } else if (Math.abs(vx) > 0.05f || Math.abs(vy) > 0.05f) {
                 s.dragVX = vx; s.dragVY = vy; s.dragVAt = android.os.SystemClock.uptimeMillis();
             }
             s.dragPX = x; s.dragPY = y; if (phase == 2) s.dragEndWanted = true;
@@ -838,7 +841,17 @@ public class GrumAgentService extends AccessibilityService {
         if (!end && Math.hypot(tx - dragLX, ty - dragLY) < 1) return;
         if (Math.hypot(tx - dragLX, ty - dragLY) < 1) tx = dragLX + 0.5f; // 길이 0 조각은 안 돼요
         long dur = 26;   // 0.026초씩: 반응이 빠르고 손을 뗀 순간을 늦게 알아채지 않아요
-        if (end) {
+        boolean holdStill = false;
+        if (end && Math.abs(dragVX) < 0.01f && Math.abs(dragVY) < 0.01f) {
+            // 🛑 (v1.0.24) 놓으면 바로 멈추기: 끝점에서 0.14초 가만히 있다가 떼요.
+            //   안드로이드는 마지막 0.1초의 속도로 관성(플링)을 정하는데, 그 사이 움직임이 없으니 미끄러지지 않아요.
+            holdStill = true;
+            dur = 140;
+            if (Math.hypot(tx - dragLX, ty - dragLY) > 2) {
+                // 아직 못 간 마지막 자리까지는 먼저 옮기고(한 조각), 다음 조각에서 멈춰 서요
+                end = false;
+            }
+        } else if (end) {
             dur = 60;
             // 손을 뗄 때 마지막으로 움직인 방향·속도로 짧게 밀어 줘요.
             // 마지막 조각 속도가 0이면 안드로이드가 '천천히 당겼다'고 보고 화면을 제자리로 되돌려 놓기 때문이에요.
@@ -863,6 +876,7 @@ public class GrumAgentService extends AccessibilityService {
         }
         android.graphics.Path p = new android.graphics.Path(); p.moveTo(dragLX, dragLY); p.lineTo(tx, ty);
         dragLX = tx; dragLY = ty; dragPX = Float.NaN;
+        if (holdStill && !end) dur = 26;   // 남은 거리를 먼저 가요 (멈춤 조각은 다음 차례)
         try { dragStroke = dragStroke.continueStroke(p, 0, dur, !end); } catch (Exception e) { dragStroke = null; return; }
         if (end) dragEndWanted = false;
         dragSend();

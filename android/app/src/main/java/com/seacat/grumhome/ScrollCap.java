@@ -14,7 +14,7 @@ package com.seacat.grumhome;
  */
 final class ScrollCap {
     /** 한 번에 스크롤하는 최대 거리 (화면 비율). 2/3 ≒ 0.6667 */
-    static final float CAP = 2f / 3f;
+    static final float CAP = 0.90f;   // (v1.0.24) 2/3 → 0.9: 한 번에 더 멀리 스크롤
     /** 이 비율(상한의 78%)까지는 1:1로 따라와요 */
     static final float KNEE = 0.78f;
 

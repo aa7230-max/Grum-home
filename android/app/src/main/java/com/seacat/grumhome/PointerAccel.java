@@ -23,9 +23,9 @@ package com.seacat.grumhome;
  */
 final class PointerAccel {
     /** 느린 손: 정밀 조준 (0.75배) */
-    static final float SLOW = 0.75f;
+    static final float SLOW = 0.90f;   // (v1.0.24) 0.75 → 0.90
     /** 빠른 손: 크게 옮기기 (1.45배) */
-    static final float FAST = 1.45f;
+    static final float FAST = 1.70f;   // (v1.0.24) 1.45 → 1.70: 손을 조금만 옮겨도 멀리
     /** 🪜 (v1.0.20) 화면 바닥에서의 느린 배율 (0.75 → 0.62) */
     static final float SLOW_DEEP = 0.75f;
     /** 🪜 (v1.0.20) 화면 바닥에서의 빠른 배율 (1.45 → 1.05) */

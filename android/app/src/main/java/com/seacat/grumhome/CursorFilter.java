@@ -34,7 +34,7 @@ package com.seacat.grumhome;
  */
 final class CursorFilter {
     /** 데드 밴드: 카메라 높이의 0.75% (640×480 이면 약 4px) — 이 안의 떨림은 커서에 닿지 않아요 */
-    static final float DEAD = 0.0075f;
+    static final float DEAD = 0.0045f;   // (v1.0.24) 0.0075 → 0.0045: 작은 움직임도 따라와요
     /** 잠긴 자리에서 다시 움직이기 시작하는 문턱 (DEAD × 1.40 ≈ 1.05%) — 조금만 움직여도 곧바로 풀려요 */
     static final float RELEASE = 1.40f;
     /** 이만큼 조용하면 그 자리에 잠가요 */

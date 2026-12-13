@@ -22,9 +22,9 @@ package com.seacat.grumhome;
  */
 final class FistGate {
     /** 이 아래면 '접힘' (주먹) — 쭉 편 손가락은 0.95~1.0, 가리키는 손가락은 0.97 이상이에요 */
-    static final float CURL_TIGHT = 0.72f;
+    static final float CURL_TIGHT = 0.76f;   // (v1.0.24) 0.72 → 0.76: 주먹을 더 쉽게 알아봐요
     /** 한 번 접힌 손가락은 이만큼까지 유지 (히스테리시스) */
-    static final float CURL_LOOSE = 0.82f;
+    static final float CURL_LOOSE = 0.86f;
     /** 엄지가 검지 뿌리에서 이만큼(손 크기 기준) 떨어져야 '엄지 제스처'예요 */
     static final float THUMB_GEST = 0.60f;
     /** 엄지 사슬 말림이 이보다 곧아야(0.86 이상) '엄지를 폈다' — 감긴 엄지는 0.6~0.8 */

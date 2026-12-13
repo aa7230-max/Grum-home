@@ -24,7 +24,7 @@ package com.seacat.grumhome;
  */
 final class VoiceGate {
     /** ✌️ 유지 시간 */
-    static final long V_HOLD_MS = 200L;
+    static final long V_HOLD_MS = 160L;   // (v1.0.24) 200 → 160ms
     /** 🤙 유지 시간 (전화 모양은 오래 잡기 쉬워서 더 길게) */
     static final long SHAKA_HOLD_MS = 480L;
     /** 발동 뒤 같은 자세를 들고 있는 동안은 '음성 모드'로 두고 커서·클릭을 쉬어요 */

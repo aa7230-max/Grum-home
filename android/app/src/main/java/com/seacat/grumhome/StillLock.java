@@ -47,11 +47,11 @@ final class StillLock {
     /** 잠그려면 이만큼은 표본이 쌓여야 해요 */
     static final int MIN_N = 4;
     /** 가만히 판정 반경 (카메라 비율) */
-    static final float STILL_R = 0.010f;
-    static final float STILL_R_DEEP = 0.013f;
+    static final float STILL_R = 0.007f;   // (v1.0.24) 덜 끈적하게
+    static final float STILL_R_DEEP = 0.010f;
     /** 잠금 해제 반경 */
-    static final float EXIT_R = 0.016f;
-    static final float EXIT_R_DEEP = 0.021f;
+    static final float EXIT_R = 0.011f;
+    static final float EXIT_R_DEEP = 0.015f;
     /** 흔들림(σ)에 비례해 반경을 키우는 배수 (v1.0.20: 2.8 → 3.2 — 떨리는 손이 잠금을 놓쳤다 다시 잡는 일 줄임) */
     static final float NOISE_K = 3.2f;
     /** 흔들림 추정 상한 (너무 크게 잡으면 답답해져요) */

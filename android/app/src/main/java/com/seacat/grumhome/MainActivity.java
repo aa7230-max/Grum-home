@@ -49,6 +49,13 @@ public class MainActivity extends BridgeActivity {
         return a.runJs("window.grumFlip&&window.grumFlip(" + (dir >= 0 ? 1 : -1) + ")");
     }
 
+    /** 🎙 (v1.0.24) ✌️ 음성 명령: 런처 화면이 떠 있으면 웹의 말 처리(앱 열기·검색)로 넘겨요 */
+    static boolean voiceText(String t) {
+        MainActivity a = inst;
+        if (a == null || !a.alive()) return false;
+        return a.runJs("window.grumVoiceText&&window.grumVoiceText(" + org.json.JSONObject.quote(t) + ")");
+    }
+
     /** ♿ 누가 켜 놓았는데 연결만 끊긴 상태(덮어 설치 뒤) — 화면에 한 번 알려 주세요 */
     static void accNoticeSoon() {
         MainActivity a = inst;

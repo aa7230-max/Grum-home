@@ -31,7 +31,7 @@
   try { SP = (isNative && SOLAR_MODE) ? plug('GrumSolar') : null; } catch (e) { }
 
   /* ── 버전 (설정·업데이트 표시에 써요) ── */
-  const GRUM_VERSION = '1.0.23';   // (v1.0.23) 🪐 홈 화면 태양계 위젯 (누르면 투명 창에 태양계가 펼쳐져요)
+  const GRUM_VERSION = '1.0.24';   // (v1.0.24) 위젯 창 완전 투명 · 손 시뮬레이션(주먹 클릭·꼬집기 스크롤·브이 음성) 개선
 
   /* 🔒 화면 고정(놀이 잠금)
      켜져 있으면 좌우 페이지 넘기기·앱 서랍(아래→위)·쓸어내리기 같은 **모든 화면 전환 손짓**을 잠가요.
@@ -7453,6 +7453,12 @@
     } catch (e) { }
   }
   window.grumSolarClose = () => solarClose(false);
+  /* 🎙 (v1.0.24) 손 ✌️ 음성 명령: 폰이 알아들은 말을 그대로 넘겨줘요 (앱 이름이면 열고, 아니면 검색) */
+  window.grumVoiceText = t => {
+    const s = String(t || '').trim(); if (!s) return false;
+    try { toast('“' + s + '”', 1600); handle(s); } catch (e) { }
+    return true;
+  };
   window.grumSolarOpen = f => { if (!SOLAR_MODE) return false; SOL.closing = false; solarOpen(f || null); return true; };
 
   window.grumClickAt = grumClickAt;

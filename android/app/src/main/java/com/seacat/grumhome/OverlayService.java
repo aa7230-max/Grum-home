@@ -585,16 +585,16 @@ public class OverlayService extends Service {
     /* ───────── ✌️ 받아쓰기 ───────── */
     private SpeechRecognizer dsr;
     private boolean dictating = false, dictateOffline = false;
+    /** 🎙 (v1.0.24) 입력칸 없이 ✌️ = 음성 명령 (앱 열기·검색) */
+    private boolean voiceCmd = false;
 
     private void handVoiceOn() {
         try {
             if (GrumAgentService.handFocusedInput()) { startDictate(); return; }
             if (GrumAgentService.handTapVisibleInput()) { handBadge("✌️ 받아쓰기…"); h.postDelayed(this::startDictate, 380); return; }
-            // 🎙 (v1.0.19) 입력칸이 없을 때 토스트를 계속 띄우면 클릭이 안 되는 것처럼 보여요(실기기 제보).
-            //   조용한 안내 문구만 잠깐 보여 줘요.
-            handBadge("🎙 받아쓸 입력칸을 먼저 눌러 주세요");
-            h.removeCallbacks(badgeClear);
-            h.postDelayed(badgeClear, 2200);
+            // 🎙 (v1.0.24) 입력칸이 없으면 ✌️ = 음성 명령: 말한 앱을 열거나 검색해요
+            voiceCmd = true;
+            startDictate();
         } catch (Exception ignored) { }
     }
 
@@ -627,7 +627,8 @@ public class OverlayService extends Service {
                 @Override public void onResults(Bundle b) {
                     releaseDictate(); dictateOffline = false;
                     String t = firstDict(b);
-                    if (t == null || t.trim().isEmpty()) { handBadge(""); return; }
+                    if (t == null || t.trim().isEmpty()) { voiceCmd = false; handBadge(""); return; }
+                    if (voiceCmd) { voiceCmd = false; voiceCommand(t.trim()); return; }
                     String r = GrumAgentService.handDictate(t);
                     if (r != null && !r.isEmpty()) { toast(r); handBadge(""); return; }
                     toast("받아썼어요 · ✊ 주먹을 쥐면 보내요");
@@ -641,7 +642,7 @@ public class OverlayService extends Service {
                         h.postDelayed(OverlayService.this::startDictate, 240);
                         return;
                     }
-                    dictateOffline = false;
+                    dictateOffline = false; voiceCmd = false;
                     String msg = e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ? "잘 못 들었어요. 다시 브이 해 주세요"
                         : e == SpeechRecognizer.ERROR_NETWORK || e == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ? "음성 인식 서버에 연결하지 못했어요"
                         : e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ? "마이크 권한이 필요해요"
@@ -664,13 +665,63 @@ public class OverlayService extends Service {
             dsr.startListening(i);
             h.removeCallbacks(dictateTimeout);
             h.postDelayed(dictateTimeout, 15000L);
-            handBadge("✌️ 받아쓰기…");
-            toast("🎙️ 입력창에 받아쓰기…");
-        } catch (Exception e) { dictating = false; toast("마이크를 켜지 못했어요"); }
+            if (voiceCmd) { handBadge("🎙 말해 주세요"); toast("🎙️ 듣고 있어요 · 앱 이름이나 찾을 말을 해 주세요"); }
+            else { handBadge("✌️ 받아쓰기…"); toast("🎙️ 입력창에 받아쓰기…"); }
+        } catch (Exception e) { dictating = false; voiceCmd = false; toast("마이크를 켜지 못했어요"); }
+    }
+
+    /**
+     * 🎙 (v1.0.24) 음성 명령: 구름 홈 화면(런처·태양계 창)이 떠 있으면 그 화면의 말 처리로 넘기고,
+     * 아니면 말한 이름의 앱을 찾아 열거나, 없으면 웹에서 찾아요.
+     */
+    private void voiceCommand(String t) {
+        handBadge("🎙 “" + (t.length() > 14 ? t.substring(0, 14) + "…" : t) + "”");
+        h.postDelayed(() -> handBadge(""), 1600);
+        if (MainActivity.voiceText(t) || SolarActivity.voiceText(t)) return;
+        try {
+            String key = normVoice(t);
+            if (!key.isEmpty()) {
+                android.content.pm.PackageManager pm = getPackageManager();
+                Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+                java.util.List<android.content.pm.ResolveInfo> list = pm.queryIntentActivities(q, 0);
+                android.content.pm.ResolveInfo best = null; int bestScore = 0;
+                for (android.content.pm.ResolveInfo ri : list) {
+                    String lb = normVoice(String.valueOf(ri.loadLabel(pm)));
+                    if (lb.isEmpty()) continue;
+                    int sc = lb.equals(key) ? 3 : (key.contains(lb) && lb.length() >= 2) ? 2 : (lb.contains(key) && key.length() >= 2) ? 1 : 0;
+                    if (sc > bestScore) { bestScore = sc; best = ri; }
+                }
+                if (best != null) {
+                    Intent go = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                        .setClassName(best.activityInfo.packageName, best.activityInfo.name)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                    startActivity(go);
+                    toast("🎙 " + best.loadLabel(pm) + " 열었어요");
+                    return;
+                }
+            }
+            Intent s = new Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, t)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try { startActivity(s); }
+            catch (Exception e) {
+                startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/search?q=" + android.net.Uri.encode(t)))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            }
+            toast("🔎 “" + t + "” 검색");
+        } catch (Exception e) { toast("“" + t + "” — 열지 못했어요"); }
+    }
+
+    /** 말에서 군더더기(열어 줘·켜 줘·앱·어플·띄어쓰기)를 빼요 */
+    private static String normVoice(String s) {
+        String t = s == null ? "" : s.toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", "");
+        t = t.replaceAll("(을|를)?(좀)?(열어줘|열어주세요|열어|켜줘|켜주세요|켜|실행해줘|실행해|실행|틀어줘|틀어)$", "");
+        t = t.replaceAll("(앱|어플)$", "");
+        return t;
     }
 
     private final Runnable dictateTimeout = () -> {
         if (!dictating) return;
+        voiceCmd = false;
         stopDictate();
         handBadge("");
         toast("받아쓰기가 끝나지 않아 멈췄어요 · 다시 브이 해 주세요");

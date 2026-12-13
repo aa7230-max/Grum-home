@@ -171,7 +171,9 @@ public class HandSwipe {
     private static final long VOICE_HOLD_MS = 150;         // ✌️ 브이 유지 = 음성인식 (180 → 150: 카톡·구름 앱에서 바로)
     private static final long VOICE_COOLDOWN_MS = 700;
     private static final long VOICE_GRACE_MS = 170;        // 약지가 한두 프레임 펴져도 브이 유지를 끊지 않아요
-    private static final long FIST_SEND_MS = 400;          // ✊ 보낼 글이 있는 입력창: 0.4초만 쥐면 바로 전송 (2.0초 → 0.4초)
+    private static final long FIST_SEND_MS = 300;          // ✊ 보낼 글이 있는 입력창: 0.3초만 쥐면 바로 전송 (v1.0.24 0.4 → 0.3초)
+    /** (v1.0.24) 세로 잡아끌기 스크롤 배율: 손이 움직인 거리의 1.5배 */
+    static final float SCROLL_GAIN = 1.5f;
     private static final long FIST_COOLDOWN_MS = 800;      // 전송이 두 번 나가지 않게
     static final long FIST_CLICK_CONFIRM_MS = 34;  // ✊ (v1.0.16) 70 → 34ms: 한 프레임(30fps)만 확실해지면 바로 클릭 = '누르면 즉시'
     static final long SHAKA_HOLD_MS = 350;         // 🤙 (엄지·새끼만 편 전화 모양) = 공중 음성 입력
@@ -772,7 +774,8 @@ public class HandSwipe {
         if (dragging) { fx.set(CursorFilter.DRAG_CUT, 0.4f); fy.set(CursorFilter.DRAG_CUT, 0.4f); }
         // v1.0.13: minCut 0.62 → 1.05 · beta 5.6 → 10 (가만히 있을 땐 정지 잠금이 떨림을 잡고, 움직일 때는
         //   문턱이 빠르게 열려 손을 곧바로 따라가요. 크게 옮긴 프레임은 CursorFilter 가 더 확 열어 줘요)
-        else { float m = bigScreen ? 1.15f : 1.05f, b = bigScreen ? 11.0f : 10.0f; fx.set(m, b); fy.set(m, b); }
+        // (v1.0.24) 손을 더 자유롭게: minCut 1.05 → 1.8 · beta 10 → 16 (덜 묵직하고 곧바로 따라와요)
+        else { float m = bigScreen ? 1.9f : 1.8f, b = bigScreen ? 17.0f : 16.0f; fx.set(m, b); fy.set(m, b); }
         fx.setDragging(dragging); fy.setDragging(dragging);
     }
     private boolean idxDown = false;
@@ -1352,7 +1355,8 @@ public class HandSwipe {
         boolean keyZone = onKeyboard(cy);
         // 붙음/풀림은 PinchGate 가 손바닥 크기로 나눈 3D 거리와 이중 문턱으로 판단해요 (여기서는 결과만 써요).
         //   중지가 엄지 쪽으로 다가오는 순간에는 엄지-검지 거리가 벌어져 보여도 놓지 않아요 (끌기 도중 끊김 방지)
-        boolean pIdx = pinchNow || (idxDown && dm < Math.max(0.30f, di * 0.80f));
+        // (v1.0.24) 엄지·검지를 떼면 바로 놓아요: 중지가 엄지에 거의 닿은 경우만 잠깐 이어 줘요
+        boolean pIdx = pinchNow || (idxDown && dm < 0.22f);
         if (fistNow) pIdx = false;
         if (maybeGrab) pIdx = false;   // 그랩은 엄지·검지가 붙어도 클릭이 아니에요
         if (midTouch) pIdx = false;    // 🖱 엄지·중지가 붙은 순간은 오른쪽 클릭이에요 (끌기로 새지 않게)
@@ -1462,7 +1466,8 @@ public class HandSwipe {
                 // 잠근 축과 직각으로 분명히(화면의 6%) 벗어나면 잠금을 풀어요: 대각선·곡선으로 끌어도 손끝을 그대로 따라가요
                 if ((dragAxis == 1 && Math.abs(ddx0) > 0.06f) || (dragAxis == 2 && Math.abs(ddy0) > 0.06f)) dragAxis = 3;
                 float dxp = cx, dyp = cy;
-                if (dragAxis == 1) dxp = dragX0 + ddx0 * 0.85f;      // 0.55 → 0.85: 손가락에 거의 붙어서 따라와요
+                // (v1.0.24) 세로 스크롤은 손이 움직인 만큼보다 1.5배 크게 (스크롤 힘 강화)
+                if (dragAxis == 1) { dxp = dragX0 + ddx0 * 0.85f; dyp = dragY0 + ddy0 * SCROLL_GAIN; }
                 else if (dragAxis == 2) dyp = dragY0 + ddy0 * 0.85f;
                 // 📏 (v1.0.16) 한 번의 끌기에서 스크롤은 **화면 높이의 2/3**까지만 (끝에서 부드럽게 잦아들어요)
                 float ddxc = ScrollCap.soften(dxp - dragX0), ddyc = ScrollCap.soften(dyp - dragY0);
@@ -1703,7 +1708,10 @@ public class HandSwipe {
             // 📏 끝점도 2/3 상한 안으로 보정해요 (마지막 관성까지 합쳐도 넘지 않게)
             float ex = clamp01(dragX0 + ScrollCap.clamp(cx - dragX0));
             float ey = clamp01(dragY0 + ScrollCap.clamp(cy - dragY0));
-            cb.onDragLive(2, ex, ey, curVX, curVY); cb.onCursor(ex, ey, lost ? 4 : 1, false); return;
+            // 🛑 (v1.0.24) 놓는 순간 바로 멈춰요: 세로 스크롤은 관성(미끄러짐)을 싣지 않아요.
+            //   가로로 확실히 튕긴 경우(페이지 넘기기)만 속도를 넘겨 페이지가 제자리로 돌아가지 않게 해요.
+            boolean horiz = Math.abs(curVX) > Math.abs(curVY) * 1.4f && Math.abs(ex - dragX0) > Math.abs(ey - dragY0);
+            cb.onDragLive(2, ex, ey, horiz ? curVX : 0f, horiz ? curVY : 0f); cb.onCursor(ex, ey, lost ? 4 : 1, false); return;
         }
         if (lost) { cb.onCursor(cx, cy, 4, false); return; }                 // 손을 놓친 건 클릭이 아니에요
         // ⌨️ 키보드 위에서 놓았으면 누르지 않아요 (자판 오입력 방지)
@@ -1887,6 +1895,7 @@ public class HandSwipe {
         boolean brief = now - lastHand <= 200;
         if (!brief) stableFrames = 0;   // 진짜 놓쳤을 때만 '연속 3프레임'을 다시 세요 (얼굴·배경 1프레임 오인 차단)
         if (now - lastHand > 200) smReady = false;   // 손을 놓쳤다 보이면 마디 평활을 새로 시작해요
+        if (brief && idxDown) { hist.clear(); return; }   // 🛑 (v1.0.24) 잡고 끄는 중엔 혼자 미끄러지지 않아요
         if (brief) {
             if (!coast.inUse()) coast.arm(curVX, curVY);
             float[] pr = coast.step(cx, cy, 0.033f);

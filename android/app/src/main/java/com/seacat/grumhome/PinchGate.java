@@ -115,7 +115,8 @@ final class PinchGate {
             //   확실히 벌리면(SURE) 두 프레임을 기다리지 않고 바로 풀어요.
             boolean hold = dS < offD;
             if (hold) relFrames = 0; else relFrames++;
-            if (dS > sureD || (!hold && relFrames >= 2)) {
+            // (v1.0.24) 손끝이 문턱 밖으로 벌어진 그 프레임에 바로 떼요 (스크롤이 끌려가지 않게)
+            if (dS > sureD || dRaw > offD || (!hold && relFrames >= 1)) {
                 on = false; justOff = true; relFrames = 0; parkFrames = 0;
             }
         }

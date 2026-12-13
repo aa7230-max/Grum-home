@@ -33,6 +33,9 @@ import java.util.Locale;
  */
 public class SolarActivity extends BridgeActivity {
     private boolean ready = false;
+    /** 🎙 (v1.0.24) 지금 떠 있는 태양계 창 (✌️ 음성 명령을 넘겨 주려고) */
+    private static volatile SolarActivity inst;
+    private volatile boolean resumed = false;
     private boolean closing = false;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
@@ -55,11 +58,38 @@ public class SolarActivity extends BridgeActivity {
         } catch (Throwable ignored) { }
     }
 
+    /**
+     * (v1.0.24) BridgeActivity 는 onCreate 안에서 불투명 테마(AppTheme.NoActionBar)를 다시 입혀요.
+     * 그러면 창이 '불투명'으로 만들어져 뒤의 홈 화면 대신 검은 바탕이 보였어요 → 늘 투명 테마로 바꿔 줘요.
+     */
+    @Override
+    public void setTheme(int resid) { super.setTheme(R.style.SolarTheme); }
+
+    /** 🎙 ✌️ 음성 명령: 태양계 창이 떠 있으면 웹의 말 처리(앱 열기·검색)로 넘겨요 */
+    static boolean voiceText(String t) {
+        SolarActivity a = inst;
+        if (a == null || !a.resumed || a.isFinishing()) return false;
+        try {
+            if (a.getBridge() == null || a.getBridge().getWebView() == null) return false;
+            final String js = "window.grumVoiceText&&window.grumVoiceText(" + org.json.JSONObject.quote(t) + ")";
+            a.runOnUiThread(() -> a.runJs(js));
+            return true;
+        } catch (Throwable e) { return false; }
+    }
+
+    @Override
+    public void onResume() { super.onResume(); inst = this; resumed = true; }
+
+    @Override
+    public void onPause() { resumed = false; super.onPause(); }
+
     /** 창·바탕·웹뷰를 모두 투명하게 (BridgeActivity 가 불투명 테마를 다시 입혀서 여기서 한 번 더 지워요) */
     private void see_through() {
         try {
             Window w = getWindow();
+            w.setFormat(android.graphics.PixelFormat.TRANSLUCENT);
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             WindowCompat.setDecorFitsSystemWindows(w, false);
             w.setStatusBarColor(Color.TRANSPARENT);
             w.setNavigationBarColor(Color.TRANSPARENT);
@@ -149,6 +179,7 @@ public class SolarActivity extends BridgeActivity {
     @Override
     public void onDestroy() {
         ui.removeCallbacksAndMessages(null);
+        if (inst == this) inst = null;
         super.onDestroy();
     }
 }
