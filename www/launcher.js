@@ -31,7 +31,7 @@
   try { SP = (isNative && SOLAR_MODE) ? plug('GrumSolar') : null; } catch (e) { }
 
   /* ── 버전 (설정·업데이트 표시에 써요) ── */
-  const GRUM_VERSION = '1.0.24';   // (v1.0.24) 위젯 창 완전 투명 · 손 시뮬레이션(주먹 클릭·꼬집기 스크롤·브이 음성) 개선
+  const GRUM_VERSION = '1.0.25';   // (v1.0.25) 위젯 자리에서 그대로 펼쳐지는 태양계 하나 (위젯 그림은 펼친 동안 숨겨요)
 
   /* 🔒 화면 고정(놀이 잠금)
      켜져 있으면 좌우 페이지 넘기기·앱 서랍(아래→위)·쓸어내리기 같은 **모든 화면 전환 손짓**을 잠가요.
@@ -7352,36 +7352,55 @@
     } catch (e) { return null; }
   }
   /* 위젯 자리(화면 비율 0~1)에 맞춘 시작/끝 모양: 구름이를 위젯 한가운데, 바깥 궤도를 위젯 그림의 바깥 궤도에 */
-  function solarShape(f) {
+  /* (v1.0.25) 태양계를 '위젯 자리 그대로' 펼쳐요: 구름이(궤도 중심)가 위젯 한가운데에 머물고 크기만 커져요.
+     · base = 옮기기 전 구름이 자리(#home 변형 없이 잰 값) · dock = 펼친 뒤 옮겨 둘 거리(화면 밖으로 넘치지 않게 맞춤)
+     · start = 위젯 크기(시작·접힘) */
+  function solarBase() {
     const home = $('home'), c = cv();
+    const keep = home ? home.style.transform : '';
+    if (home) home.style.transform = 'none';
     const hr = home ? home.getBoundingClientRect() : { left: 0, top: 0 };
     const r = c ? c.getBoundingClientRect() : { left: 0, top: 0, width: innerWidth, height: innerHeight };
-    const cx = r.left + (O.cx || r.width / 2), cy = r.top + (O.cy || r.height * 0.46);
+    if (home) home.style.transform = keep;
+    return { cx: r.left + (O.cx || r.width / 2), cy: r.top + (O.cy || r.height * 0.46), hl: hr.left, ht: hr.top };
+  }
+  function solarShape(f) {
+    const b = SOL.base || (SOL.base = solarBase());
     const R = O.R || Math.min(innerWidth, innerHeight) * 0.42;
-    let wx = innerWidth / 2, wy = innerHeight / 2, ws = Math.min(innerWidth, innerHeight) * 0.32;
+    let wx = innerWidth / 2, wy = innerHeight * 0.46, ws = Math.min(innerWidth, innerHeight) * 0.32;
     if (f) { wx = (f.bx + f.bw / 2) * innerWidth; wy = (f.by + f.bh / 2) * innerHeight; ws = Math.min(f.bw * innerWidth, f.bh * innerHeight); }
     const s = Math.max(0.06, Math.min(0.95, (ws * 0.41) / R));   // 위젯 그림의 바깥 궤도 = 너비의 41%
-    return { origin: (cx - hr.left) + 'px ' + (cy - hr.top) + 'px', tf: 'translate(' + (wx - cx).toFixed(1) + 'px,' + (wy - cy).toFixed(1) + 'px) scale(' + s.toFixed(4) + ')' };
+    // 펼친 태양계도 위젯 자리에: 가로·세로로 화면 밖으로 나가지 않게만 살짝 맞춰요
+    const ax = R + IR() * 1.4, ay = R * (O.tilt || 0.4) + IR() * 2.4 + (O.cr || 30) + 24;
+    let tx = wx, ty = wy;
+    tx = (2 * ax >= innerWidth) ? innerWidth / 2 : Math.max(ax, Math.min(innerWidth - ax, tx));
+    ty = (2 * ay >= innerHeight) ? innerHeight / 2 : Math.max(ay + 24, Math.min(innerHeight - ay, ty));
+    const dx = tx - b.cx, dy = ty - b.cy;
+    return {
+      origin: (b.cx - b.hl) + 'px ' + (b.cy - b.ht) + 'px',
+      tf: 'translate(' + (wx - b.cx).toFixed(1) + 'px,' + (wy - b.cy).toFixed(1) + 'px) scale(' + s.toFixed(4) + ')',
+      dock: 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)'
+    };
   }
   function solarOpen(f) {
     SOL.from = f || null; SOL.closing = false;
     const home = $('home'), root = document.documentElement;
     if (!home) return;
+    SOL.base = solarBase();
     const sh = solarShape(SOL.from);
     home.style.transition = 'none';
     home.style.transformOrigin = sh.origin;
     home.style.transform = sh.tf;
-    home.style.opacity = '0.35';
+    home.style.opacity = '1';                 // 위젯 그림 자리에서 그대로 이어져 커져요 (두 개로 보이지 않게)
     root.classList.remove('solar-on');
     void home.offsetWidth;
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      home.style.transition = 'transform 640ms var(--ease-heavy), opacity 260ms ease-out';
-      home.style.transform = 'none';
-      home.style.opacity = '1';
+      home.style.transition = 'transform 640ms var(--ease-heavy)';
+      home.style.transform = sh.dock;         // 펼친 뒤에도 위젯 자리에 머물러요
       root.classList.add('solar-on');
       try { PHY.petPop(); } catch (e) { }
       try { if (window.Native && Native.haptic) Native.haptic(1); } catch (e) { }
-      setTimeout(() => { if (!SOL.closing) { home.style.transition = ''; home.style.transform = ''; home.style.transformOrigin = ''; } }, 700);
+      setTimeout(() => { if (!SOL.closing) home.style.transition = ''; }, 700);
     }));
   }
   function solarClose(instant) {
@@ -7393,15 +7412,12 @@
     const home = $('home');
     if (home) {
       const sh = solarShape(SOL.from);
-      home.style.transition = 'none';
       home.style.transformOrigin = sh.origin;
-      void home.offsetWidth;
-      home.style.transition = 'transform 380ms cubic-bezier(.55,0,.75,.25), opacity 380ms ease-in';
-      home.style.transform = sh.tf;
-      home.style.opacity = '0';
+      home.style.transition = 'transform 360ms cubic-bezier(.55,0,.75,.25)';
+      home.style.transform = sh.tf;           // 위젯 크기로 작아져 위젯 그림과 겹쳐요
     }
     document.documentElement.classList.remove('solar-on');
-    setTimeout(done, 360);
+    setTimeout(done, 350);
     return true;
   }
   /* 태양계 바깥인가 (궤도 타원 + 아이콘 여유보다 바깥) */

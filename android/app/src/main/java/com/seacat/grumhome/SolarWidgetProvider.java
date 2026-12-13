@@ -3,10 +3,12 @@ package com.seacat.grumhome;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.View;
 import android.widget.RemoteViews;
 
 /**
@@ -33,8 +35,24 @@ public class SolarWidgetProvider extends AppWidgetProvider {
         try { m.updateAppWidget(id, views(c)); } catch (Throwable ignored) { }
     }
 
+    /**
+     * (v1.0.25) 태양계가 펼쳐진 동안 위젯 그림을 숨겨요 — 위젯과 펼친 태양계가 두 개로 보이지 않게.
+     * 창이 닫히면 다시 보여요. (위젯이 새로 그려질 때(onUpdate)도 늘 보이는 상태로 돌아와요)
+     */
+    static void setHidden(Context c, boolean hidden) {
+        try {
+            AppWidgetManager m = AppWidgetManager.getInstance(c);
+            int[] ids = m.getAppWidgetIds(new ComponentName(c, SolarWidgetProvider.class));
+            if (ids == null || ids.length == 0) return;
+            RemoteViews v = views(c);
+            v.setViewVisibility(R.id.solar_img, hidden ? View.INVISIBLE : View.VISIBLE);
+            for (int id : ids) m.updateAppWidget(id, v);
+        } catch (Throwable ignored) { }
+    }
+
     static RemoteViews views(Context c) {
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_solar);
+        v.setViewVisibility(R.id.solar_img, View.VISIBLE);
         Intent i = new Intent(c, SolarActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
         int fl = PendingIntent.FLAG_UPDATE_CURRENT;

@@ -49,6 +49,8 @@ public class SolarActivity extends BridgeActivity {
         try { overridePendingTransition(0, 0); } catch (Throwable ignored) { }
         see_through();
         ready = true;
+        // (v1.0.25) 웹이 위젯 자리에 첫 그림을 그린 뒤 위젯 그림을 숨겨요 (태양계가 하나로 보이게)
+        ui.postDelayed(() -> { if (!closing) SolarWidgetProvider.setHidden(this, true); }, 160L);
         try {
             WebView wv = getBridge() == null ? null : getBridge().getWebView();
             if (wv != null) {
@@ -128,6 +130,7 @@ public class SolarActivity extends BridgeActivity {
         if (!ready || intent == null) return;   // 처음 만들 때(BridgeActivity.load)도 여기로 와요 — 그땐 무시
         setIntent(intent);
         closing = false;
+        SolarWidgetProvider.setHidden(this, true);
         // 이미 떠 있는데 위젯을 또 누르면: 그 자리에서 다시 펼쳐요
         String q = boundsQuery(intent);
         StringBuilder js = new StringBuilder("window.grumSolarOpen&&window.grumSolarOpen(");
@@ -172,6 +175,7 @@ public class SolarActivity extends BridgeActivity {
     void finishNow() {
         if (isFinishing() || isDestroyed()) return;
         closing = true;
+        SolarWidgetProvider.setHidden(this, false);   // 접힌 자리에 위젯 그림을 다시 보여요
         try { finish(); } catch (Throwable ignored) { }
         try { overridePendingTransition(0, 0); } catch (Throwable ignored) { }
     }
@@ -180,6 +184,7 @@ public class SolarActivity extends BridgeActivity {
     public void onDestroy() {
         ui.removeCallbacksAndMessages(null);
         if (inst == this) inst = null;
+        SolarWidgetProvider.setHidden(this, false);
         super.onDestroy();
     }
 }
