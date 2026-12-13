@@ -57,6 +57,32 @@
             </intent-filter>
         </activity>
 
+        <!-- 🪐 (v1.0.23) 태양계 위젯 창: 홈 화면의 「구름이」 위젯을 누르면 투명하게 떠서 태양계를 펼쳐요.
+             자기만의 작업(taskAffinity)이라 구름 홈 런처 화면을 앞으로 끌어오지 않고, 최근 앱에도 남지 않아요. -->
+        <activity
+            android:name=".SolarActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode|navigation|density|fontScale|locale|layoutDirection|colorMode|touchscreen"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:taskAffinity="com.seacat.grumhome.solar"
+            android:theme="@style/SolarTheme"
+            android:windowSoftInputMode="adjustNothing" />
+
+        <!-- 🪐 (v1.0.23) 「구름이 태양계」 홈 화면 위젯 (One UI 등 어느 홈 화면에나 올려요) -->
+        <receiver
+            android:name=".SolarWidgetProvider"
+            android:exported="true"
+            android:label="@string/solar_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/solar_widget_info" />
+        </receiver>
+
         <!-- 📌 옛 방식 바로가기 방송 (오래된 앱용) -->
         <receiver
             android:name=".LegacyShortcutReceiver"

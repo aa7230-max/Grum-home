@@ -24,9 +24,14 @@
   try { OV = isNative ? plug('GrumOverlay') : null; } catch (e) { console.error('[구름 홈] GrumOverlay 연결 실패', e); }
   try { WPLUG = isNative ? plug('GrumWidgets') : null; } catch (e) { console.error('[구름 홈] GrumWidgets 연결 실패', e); }
   try { UP = isNative ? plug('GrumUpdate') : null; } catch (e) { console.error('[구름 홈] GrumUpdate 연결 실패', e); }
+  /* 🪐 (v1.0.23) 태양계 위젯 모드: 아무 홈 화면(One UI 등)에 올린 「구름이」 위젯을 누르면
+     투명 창(SolarActivity)이 이 화면을 ?solar=1 로 열어요. 태양계만 떠서 뒤의 홈 화면이 그대로 비쳐요. */
+  const SOLAR_MODE = /[?&]solar=1(&|$)/.test(String(location.search || ''));
+  let SP = null;
+  try { SP = (isNative && SOLAR_MODE) ? plug('GrumSolar') : null; } catch (e) { }
 
   /* ── 버전 (설정·업데이트 표시에 써요) ── */
-  const GRUM_VERSION = '1.0.21';   // (v1.0.21) 앱 설치·삭제 자동 반영 · 삭제 확인 창 수정
+  const GRUM_VERSION = '1.0.23';   // (v1.0.23) 🪐 홈 화면 태양계 위젯 (누르면 투명 창에 태양계가 펼쳐져요)
 
   /* 🔒 화면 고정(놀이 잠금)
      켜져 있으면 좌우 페이지 넘기기·앱 서랍(아래→위)·쓸어내리기 같은 **모든 화면 전환 손짓**을 잠가요.
@@ -1350,6 +1355,7 @@
      · 폰: GrumLauncher.launcherActive({on}) → MainActivity 가 뒤로가기를 런처 안에서만 처리해요
      · 웹: sessionStorage['holoAt'] — 런처를 떠난 직후 대화창이 '뒤로가기로' 열렸다면 app.js 가 곧바로 런처로 돌려보내요 */
   function tellLauncherAlive(on, mark) {
+    if (SOLAR_MODE) return;   // 🪐 위젯 창은 런처 화면이 아니에요 (손 탭·뒤로가기 길을 건드리지 않게)
     try { if (L && L.launcherActive) L.launcherActive({ on: !!on }).catch(() => { }); } catch (e) { }
     if (mark) { try { sessionStorage.setItem('holoAt', String(Date.now())); } catch (e) { } }
   }
@@ -1960,6 +1966,7 @@
   }
   function setPage(i, instant) {
     if (!P.n) P.n = 1 + S.pages;
+    if (SOLAR_MODE) i = 0;                 // 🪐 위젯 창에서는 태양계 한 장만
     const n = Math.max(1, P.n);
     i = ((Math.round(i) % n) + n) % n;
     const pager = $('pager'); if (!pager) return;
@@ -1980,6 +1987,7 @@
     pushHandTargets(240);
   }
   function flip(dir) {
+    if (SOLAR_MODE) return;                // 🪐 위젯 창에서는 페이지를 넘기지 않아요
     const n = Math.max(1, P.n);
     const next = ((P.i + dir) % n + n) % n;
     const wrapped = (P.i === n - 1 && dir > 0) || (P.i === 0 && dir < 0);
@@ -6955,7 +6963,7 @@
       }
       checkUpdate(true);
     };
-    checkUpdate(false);
+    if (!SOLAR_MODE) checkUpdate(false);   // 🪐 위젯 창에서는 업데이트를 묻지 않아요
     // 페이지 수
     const pm = $('pageminus'), pp = $('pageplus');
     if (pm) pm.onclick = () => {
@@ -7150,7 +7158,7 @@
     await step('bindPick', bindPick);
     await step('bindTaps', bindTaps);
     await step('bindMoonMenu', bindMoonMenu);
-    await step('bindPager', bindPager);
+    await step('bindPager', () => { if (!SOLAR_MODE) bindPager(); });   // 🪐 위젯 창: 넘기기·서랍 손짓 없음
     await step('bindFolder', bindFolder);
     await step('bindDrawerScroll', bindDrawerScroll);
     await step('watchGestures', watchGestures);
@@ -7185,11 +7193,12 @@
     // 3) 앱 목록을 읽기 전에도 홈·독을 먼저 한 번 그려 둬요 (빈 화면 방지)
     await step('seedBuilt', seedBuilt);
     await step('renderHome(boot)', renderHome);
+    if (SOLAR_MODE) await step('solarBoot', solarBoot);   // 🪐 위젯 창: 태양계를 바로 펼쳐요
 
     // 4) 배경 · 펫 — 여기서 하나가 실패해도 위의 홈·독은 그대로 남아요
     await step('stars', stars);
-    await step('initBattery', () => waitMax(initBattery(), 6000));
-    await step('initWeather', () => waitMax(initWeather(), 6000));
+    if (!SOLAR_MODE) await step('initBattery', () => waitMax(initBattery(), 6000));
+    if (!SOLAR_MODE) await step('initWeather', () => waitMax(initWeather(), 6000));
     await step('loadPet', loadPet);
     await step('FX.init', () => FX.init());
     await step('PHY.initTilt', () => PHY.initTilt());
@@ -7207,18 +7216,18 @@
     // 5) 진짜 앱 목록 (폰 플러그인이 응답하지 않아도 8초 뒤엔 다음 단계로 넘어가요)
     await step('loadApps', () => waitMax(loadApps(false), 8000));
     await step('renderAfterApps', () => { renderHome(); renderDock(); });
-    await step('newShortcuts', () => waitMax(pullNewShortcuts(), 3000));   // 📌 꺼져 있는 사이 받은 바로가기
+    if (!SOLAR_MODE) await step('newShortcuts', () => waitMax(pullNewShortcuts(), 3000));   // 📌 꺼져 있는 사이 받은 바로가기
     await step('refreshNotifs', () => waitMax(refreshNotifs(), 5000));
     await step('loadCal', () => waitMax(loadCal(false), 5000));
     await step('calTimer', () => setInterval(() => { if (!document.hidden) loadCal(false); }, 15 * 60000));
     await step('visibility', () => document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshNotifs(); }));
-    await step('orbitLoop', () => requestAnimationFrame(orbitLoop));
+    await step('orbitLoop', () => { if (!SOL.loop) requestAnimationFrame(orbitLoop); });
     await step('holoReturn', () => { try { sessionStorage.setItem('holoReturn', '1'); } catch (e) { } });   // 뒤로가기로 대화창이 열리지 않게 app.js와 약속
-    await step('history', () => { try { history.pushState({ holo: 'home' }, '', ''); } catch (e) { } });
+    if (!SOLAR_MODE) await step('history', () => { try { history.pushState({ holo: 'home' }, '', ''); } catch (e) { } });
     // 🧭 폰 쪽(MainActivity)에 "지금 런처 화면이 살아 있다"고 알려 둬요.
     //    그래야 뒤로가기(손등 뒤집기 포함)가 대화창(index.html)으로 넘어가지 않고 런처에 머물러요.
-    await step('launcherAlive', () => tellLauncherAlive(true));
-    await step('homeState', () => {
+    if (!SOLAR_MODE) await step('launcherAlive', () => tellLauncherAlive(true));
+    if (!SOLAR_MODE) await step('homeState', () => {
       if (L && L.homeState) L.homeState().then(r => { S.defaultHome = !!(r && r.default); if (!S.defaultHome) toast('⚙ 에서 구름 홈을 기본 홈 앱으로 고를 수 있어요', 3600); }).catch(() => { });
     });
     // 앱이 홈 버튼으로 열렸다면 이미 이 화면이에요. 폰 앱에서 손 제스처 상태만 살짝 확인해 둬요.
@@ -7226,7 +7235,7 @@
 
     // 6) 마지막 점검: 홈 격자가 정말 그려졌는지 보고, 비어 있으면 한 번 더 그려요
     await step('verifyHome', () => {
-      if (!document.querySelectorAll('#home .app, #dock .app').length) { ensureLayout(); renderHome(); renderDock(); }
+      if (!SOLAR_MODE && !document.querySelectorAll('#home .app, #dock .app').length) { ensureLayout(); renderHome(); renderDock(); }
     });
     if (failed.length) console.warn('[구름 홈 시작] 실패한 단계:', failed.join(', '));
     window.GRUM_BOOT_OK = true;
@@ -7326,6 +7335,125 @@
     window.__grumAccStaleShown = true;
     toast('♿ 업데이트로 접근성 연결이 끊겼어요 — ⚙ 설정 → 「접근성 설정 열기」에서 구름 홈을 껐다 켜 주세요', 5200);
   }
+
+  /* ═══════════ 🪐 (v1.0.23) 태양계 위젯 모드 ═══════════
+     홈 화면(One UI 등)에 올린 「구름이」 위젯을 누르면 투명 창이 떠요.
+     · 위젯 자리에서 구름이가 커지며 태양계가 펼쳐지고(위젯 크기 → 전체), 뒤에는 원래 홈 화면이 비쳐요
+     · 운석·블랙홀(원 그리기)·빅뱅(두 번 톡) 그대로 · 가운데 구름이를 한 번 더 누르면 손 시뮬레이션
+     · 궤도에 떠 있는 앱을 누르면 그 앱이 열리고 창은 저절로 접혀요
+     · 뒤로 가기 또는 태양계 바깥 빈 곳을 한 번 톡 → 위젯 자리로 작아지며 접혀요 */
+  const SOL = { from: null, closing: false, loop: false, bound: false };
+  function solarParse() {
+    try {
+      const p = new URLSearchParams(location.search || '');
+      const n = k => parseFloat(p.get(k));
+      const f = { bx: n('bx'), by: n('by'), bw: n('bw'), bh: n('bh') };
+      return (isFinite(f.bx) && isFinite(f.by) && f.bw > 0 && f.bh > 0) ? f : null;
+    } catch (e) { return null; }
+  }
+  /* 위젯 자리(화면 비율 0~1)에 맞춘 시작/끝 모양: 구름이를 위젯 한가운데, 바깥 궤도를 위젯 그림의 바깥 궤도에 */
+  function solarShape(f) {
+    const home = $('home'), c = cv();
+    const hr = home ? home.getBoundingClientRect() : { left: 0, top: 0 };
+    const r = c ? c.getBoundingClientRect() : { left: 0, top: 0, width: innerWidth, height: innerHeight };
+    const cx = r.left + (O.cx || r.width / 2), cy = r.top + (O.cy || r.height * 0.46);
+    const R = O.R || Math.min(innerWidth, innerHeight) * 0.42;
+    let wx = innerWidth / 2, wy = innerHeight / 2, ws = Math.min(innerWidth, innerHeight) * 0.32;
+    if (f) { wx = (f.bx + f.bw / 2) * innerWidth; wy = (f.by + f.bh / 2) * innerHeight; ws = Math.min(f.bw * innerWidth, f.bh * innerHeight); }
+    const s = Math.max(0.06, Math.min(0.95, (ws * 0.41) / R));   // 위젯 그림의 바깥 궤도 = 너비의 41%
+    return { origin: (cx - hr.left) + 'px ' + (cy - hr.top) + 'px', tf: 'translate(' + (wx - cx).toFixed(1) + 'px,' + (wy - cy).toFixed(1) + 'px) scale(' + s.toFixed(4) + ')' };
+  }
+  function solarOpen(f) {
+    SOL.from = f || null; SOL.closing = false;
+    const home = $('home'), root = document.documentElement;
+    if (!home) return;
+    const sh = solarShape(SOL.from);
+    home.style.transition = 'none';
+    home.style.transformOrigin = sh.origin;
+    home.style.transform = sh.tf;
+    home.style.opacity = '0.35';
+    root.classList.remove('solar-on');
+    void home.offsetWidth;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      home.style.transition = 'transform 640ms var(--ease-heavy), opacity 260ms ease-out';
+      home.style.transform = 'none';
+      home.style.opacity = '1';
+      root.classList.add('solar-on');
+      try { PHY.petPop(); } catch (e) { }
+      try { if (window.Native && Native.haptic) Native.haptic(1); } catch (e) { }
+      setTimeout(() => { if (!SOL.closing) { home.style.transition = ''; home.style.transform = ''; home.style.transformOrigin = ''; } }, 700);
+    }));
+  }
+  function solarClose(instant) {
+    if (!SOLAR_MODE) return false;
+    if (SOL.closing) return true;
+    SOL.closing = true;
+    const done = () => { try { if (SP && SP.close) SP.close().catch(() => { }); } catch (e) { } };
+    if (instant) { done(); return true; }
+    const home = $('home');
+    if (home) {
+      const sh = solarShape(SOL.from);
+      home.style.transition = 'none';
+      home.style.transformOrigin = sh.origin;
+      void home.offsetWidth;
+      home.style.transition = 'transform 380ms cubic-bezier(.55,0,.75,.25), opacity 380ms ease-in';
+      home.style.transform = sh.tf;
+      home.style.opacity = '0';
+    }
+    document.documentElement.classList.remove('solar-on');
+    setTimeout(done, 360);
+    return true;
+  }
+  /* 태양계 바깥인가 (궤도 타원 + 아이콘 여유보다 바깥) */
+  function solarOutside(x, y) {
+    const c = cv(); if (!c || !O.R) return false;
+    const r = c.getBoundingClientRect();
+    const cx = r.left + O.cx, cy = r.top + O.cy;
+    const ax = O.R + IR() * 1.4, ay = O.R * O.tilt + IR() * 2.4 + (O.cr || 30) + 24;
+    const dx = (x - cx) / ax, dy = (y - cy) / ay;
+    return dx * dx + dy * dy > 1;
+  }
+  function solarOverlayOpen() {
+    for (const id of ['orbpop', 'pick', 'sat', 'sheet', 'ring']) {
+      const el = $(id); if (el && !el.classList.contains('hidden')) return true;
+    }
+    return false;
+  }
+  function bindSolarClose() {
+    if (SOL.bound) return; SOL.bound = true;
+    let d = null, timer = 0;
+    addEventListener('pointerdown', e => {
+      clearTimeout(timer);   // 두 번째 톡(빅뱅)이면 접지 않아요
+      d = { x: e.clientX, y: e.clientY, t: performance.now(), ui: !!(e.target && e.target.closest && e.target.closest('button, input, textarea, .app, .pa')) };
+    }, true);
+    addEventListener('pointerup', e => {
+      const s = d; d = null;
+      if (!s || s.ui || SOL.closing || solarOverlayOpen()) return;
+      if (performance.now() - s.t > 380 || Math.hypot(e.clientX - s.x, e.clientY - s.y) > 12) return;
+      if (PHY.grab) return;                                   // 운석을 잡은 손가락
+      if (!solarOutside(e.clientX, e.clientY)) return;
+      timer = setTimeout(() => {
+        if (SOL.closing || PHY.grab || (PHY.ring && PHY.ring.armed) || solarOverlayOpen()) return;
+        solarClose(false);
+      }, 340);
+    }, true);
+    addEventListener('pointercancel', () => { d = null; }, true);
+  }
+  function solarBoot() {
+    document.documentElement.classList.add('solar');
+    setPage(0, true);
+    try { drawOrbit(performance.now()); } catch (e) { }
+    if (!SOL.loop) { SOL.loop = true; requestAnimationFrame(orbitLoop); }
+    solarOpen(solarParse());
+    bindSolarClose();
+    // 궤도 앱을 기억해 둔 목록에서 바로 읽어 와요 (뒤의 단계를 기다리지 않게)
+    try { Promise.resolve(loadApps(false)).then(() => { try { buildOrbit(); } catch (e) { } }).catch(() => { }); } catch (e) { }
+    try {
+      if (!store.get('holo.solar.tip', false)) { store.set('holo.solar.tip', true); setTimeout(() => toast('구름이를 누르면 ✋ 손 시뮬레이션 · 바깥 빈 곳을 톡 누르면 접혀요', 3400), 900); }
+    } catch (e) { }
+  }
+  window.grumSolarClose = () => solarClose(false);
+  window.grumSolarOpen = f => { if (!SOLAR_MODE) return false; SOL.closing = false; solarOpen(f || null); return true; };
 
   window.grumClickAt = grumClickAt;
   window.grumFlip = grumFlip;

@@ -656,7 +656,22 @@
   @media (prefers-reduced-motion: reduce) {
     #bg .grid, #ringbtn, #ringbtn::before, #ring .dial::after, #brief .dot { animation: none !important; }
   }
+  /* ── 🪐 (v1.0.23) 태양계 위젯 모드 ──
+     홈 화면에 올린 「구름이」 위젯을 누르면 뜨는 투명 창이에요 (launcher.html?solar=1).
+     뒤에 원래 홈 화면·배경화면이 그대로 비쳐 보이고, 태양계(궤도·구름이·운석·블랙홀)만 떠요. */
+  html.solar, html.solar body { background: transparent !important; }
+  html.solar #bg, html.solar #top, html.solar #dots, html.solar #dock, html.solar #drawer, html.solar #dim,
+  html.solar #pager > .page:not(#page0), html.solar #orbcount { display: none !important; }
+  html.solar body::before { content: ''; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background: radial-gradient(80% 58% at 50% 46%, rgba(3,8,18,.80) 0%, rgba(3,8,18,.58) 45%, rgba(3,8,18,.20) 78%, rgba(3,8,18,0) 100%);
+    opacity: 0; transition: opacity 420ms ease-out; }
+  html.solar.solar-on body::before { opacity: 1; }
+  html.solar #fx { opacity: 0; transition: opacity 420ms ease-out 160ms; }
+  html.solar.solar-on #fx { opacity: 1; }
+  html.solar #orbitwrap { margin-top: 0; }
 </style>
+<!-- 🪐 위젯 창이면 첫 그림부터 투명하게 (홈 화면 UI가 잠깐 비치지 않게) -->
+<script>if (/[?&]solar=1(&|$)/.test(location.search)) document.documentElement.classList.add('solar');</script>
 </head>
 <body>
 <script>

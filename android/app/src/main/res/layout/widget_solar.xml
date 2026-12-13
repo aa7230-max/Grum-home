@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 🪐 「구름이 태양계」 위젯: 구름이 + 작은 태양계 그림. 누르면 진짜 태양계가 펼쳐져요 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/solar_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:clickable="true"
+    android:focusable="true">
+
+    <ImageView
+        android:id="@+id/solar_img"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:adjustViewBounds="false"
+        android:contentDescription="@string/solar_widget_label"
+        android:scaleType="fitCenter"
+        android:src="@drawable/solar_widget_art" />
+</FrameLayout>
