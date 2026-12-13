@@ -1,0 +1,96 @@
+name: Build Android APK
+on:
+  push:
+    branches: [main]
+    # 화면(www)·안드로이드·설정이 바뀔 때만 새 APK 를 만들어요. version.json 갱신 커밋은 여기 없어서 다시 돌지 않아요.
+    paths:
+      - 'www/**'
+      - 'android/**'
+      - 'capacitor.config.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/android.yml'
+      - 'ci/grum-home.jks.enc'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # 판 번호 = 21 + 실행 횟수 (새 서명 열쇠로 시작한 첫 빌드가 22)
+  GRUM_BASE: 21
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Capacitor 안드로이드 본체 받기
+        run: npm ci
+
+      - name: 화면(www)을 앱 안으로
+        run: |
+          mkdir -p android/app/src/main/assets
+          rm -rf android/app/src/main/assets/public
+          cp -r www android/app/src/main/assets/public
+          cp capacitor.config.json android/app/src/main/assets/capacitor.config.json
+          echo '[]' > android/app/src/main/assets/capacitor.plugins.json
+
+      - name: 서명 열쇠 (저장소의 암호화 파일을 Secret 비밀번호로 열어요)
+        env:
+          GRUM_KS_PASS: ${{ secrets.GRUM_KS_PASS }}
+        run: |
+          if [ -z "$GRUM_KS_PASS" ]; then echo "::error::GRUM_KS_PASS secret is missing (Settings > Secrets and variables > Actions)"; exit 1; fi
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in ci/grum-home.jks.enc -out "$RUNNER_TEMP/grum-home.jks" -pass env:GRUM_KS_PASS
+          echo "GRUM_KS_FILE=$RUNNER_TEMP/grum-home.jks" >> "$GITHUB_ENV"
+
+      - name: APK 빌드
+        env:
+          GRUM_KS_PASS: ${{ secrets.GRUM_KS_PASS }}
+        run: |
+          chmod +x android/gradlew
+          B=$((GRUM_BASE + ${{ github.run_number }}))
+          echo "GRUM_BUILD=$B" >> "$GITHUB_ENV"
+          cd android && ./gradlew assembleRelease -PgrumBuild=$B
+
+      - name: 릴리스에 올리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ github.event.head_commit.message }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk grum-home.apk
+          ls -la grum-home.apk
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest grum-home.apk \
+            --title "구름 홈 최신 (빌드 ${{ env.GRUM_BUILD }})" \
+            --notes "${NOTES:-수동 빌드}"
+
+      - name: version.json 갱신 (앱이 이 파일로 새 판을 알아요)
+        run: |
+          STAMP=$(date -u +%FT%TZ)
+          cat > version.json <<EOF
+          {
+            "versionCode": ${{ env.GRUM_BUILD }},
+            "versionName": "1.0.${{ env.GRUM_BUILD }}",
+            "apk": "https://github.com/${{ github.repository }}/releases/latest/download/grum-home.apk",
+            "builtAt": "$STAMP"
+          }
+          EOF
+          git config user.name "grum-home build"
+          git config user.email "actions@users.noreply.github.com"
+          git add version.json
+          git commit -m "🔖 구름 홈 빌드 ${{ env.GRUM_BUILD }} (1.0.${{ env.GRUM_BUILD }})" || echo "no change"
+          git push

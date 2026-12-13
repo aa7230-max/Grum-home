@@ -13,7 +13,8 @@
   · 보낸 앱을 지우면 그 앱의 바로가기도 함께 빠져요(`PackageChangeReceiver`).
 - `LegacyShortcutReceiver` (새) — 옛 `INSTALL_SHORTCUT` 방송도 받아요.
 - 화면(JS): 새 바로가기는 지금 페이지 빈칸 → 다른 페이지 → 한 장 늘려서(최대 6장) 놓아요 (`takeNewShortcuts`).
-- ⚠ 이 판은 아직 서명 빌드 전이에요. `grum-home.jks` 로 서명해야 예전 판 위에 덮여 설치돼요(배치 유지). 릴리스를 올린 뒤에 `version.json` 을 22 로 올려 주세요.
+- 🔑 예전 `grum-home.jks` 를 찾지 못해 **새 열쇠**로 바꿨어요(승룡님 허락). 열쇠는 `ci/grum-home.jks.enc`(암호화), 비밀번호는 Secret `GRUM_KS_PASS`.
+  `.github/workflows/android.yml` 이 푸시마다 빌드해요(판 번호 = 21 + 실행 횟수). v1.0.21 이하에서 올 때는 한 번 지우고 새로 깔아야 해요.
 
 ## v1.0.21 (2026-12-10)
 
